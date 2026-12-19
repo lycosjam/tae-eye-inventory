@@ -1,0 +1,196 @@
+/* 태안과 재고·유통기한 관리 v2.0 — Toss Design System Styles */
+:root {
+  color-scheme: light;
+  --bg: #F2F4F6;
+  --surface: #FFFFFF;
+  --blue: #3182F6;
+  --blue-soft: #E8F3FF;
+  --blue-hover: #1B64DA;
+  --red: #F04452;
+  --red-soft: #FFECEE;
+  --amber: #C97A00;
+  --amber-soft: #FFF3DC;
+  --green: #00A854;
+  --green-soft: #E8F8EE;
+  --ink-1: #191F28;
+  --ink-2: #4E5968;
+  --ink-3: #8B95A1;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  background-color: var(--bg);
+  color: var(--ink-1);
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.015em;
+  overflow-x: hidden;
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+.app-container {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding-left: clamp(14px, 2.5vw, 28px);
+  padding-right: clamp(14px, 2.5vw, 28px);
+}
+
+.toss-card {
+  background: var(--surface);
+  border-radius: clamp(20px, 2vw, 24px);
+  box-shadow: 0 2px 12px rgba(25, 31, 40, 0.035);
+  transition: box-shadow 0.16s ease;
+}
+
+.toss-card:hover {
+  box-shadow: 0 8px 24px rgba(25, 31, 40, 0.065);
+}
+
+.toss-card-pad {
+  padding: clamp(16px, 1.8vw, 22px);
+}
+
+.toss-title {
+  font-size: clamp(16px, 1.3vw, 19px);
+}
+
+.toss-qty {
+  font-size: clamp(22px, 2vw, 27px);
+}
+
+.cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(12px, 1.4vw, 18px);
+  align-items: start;
+}
+
+@media (min-width: 700px) {
+  .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1120px) {
+  .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.toss-btn {
+  transition: transform 0.09s ease, background-color 0.14s ease, opacity 0.14s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.toss-btn:active { transform: scale(0.94); }
+.toss-btn:disabled { opacity: 0.45; pointer-events: none; }
+
+.toss-primary {
+  background-color: var(--blue);
+  color: #FFFFFF;
+}
+
+.toss-primary:hover { background-color: var(--blue-hover); }
+
+.toss-pill-btn {
+  background-color: #F2F4F6;
+  color: #333D4B;
+}
+
+.toss-pill-btn:hover { background-color: #E5E8EB; }
+
+.toss-input {
+  width: 100%;
+  background-color: #F2F4F6;
+  border-radius: 16px;
+  color: var(--ink-1);
+  transition: box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.toss-input:focus {
+  outline: none;
+  background-color: #FFFFFF;
+  box-shadow: 0 0 0 2px rgba(49, 130, 246, 0.35);
+}
+
+.modal-backdrop {
+  background-color: rgba(25, 31, 40, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes sheetIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.modal-panel {
+  animation: sheetIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast-enter {
+  animation: toastIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.spin { animation: spin 0.8s linear infinite; }
+
+/* Scanner Viewfinder */
+#scannerViewport video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 18px;
+}
+
+/* PIN Keypad */
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #E5E8EB;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+.pin-dot.filled {
+  background: var(--blue);
+  transform: scale(1.1);
+}
+
+.pin-dot.error {
+  background: var(--red);
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.pin-shake { animation: shake 0.32s ease; }
+
+.pin-key {
+  height: 56px;
+  border-radius: 18px;
+  background: #F2F4F6;
+  color: #191F28;
+  font-size: 20px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.12s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pin-key:hover { background: #E5E8EB; }
+.pin-key:active { transform: scale(0.93); background: #D1D6DB; }

@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 태안과 재고관리 전용 경로만 허용 (다른 프로젝트 컬렉션과 분리)
+    match /clinics/{clinicId}/{document=**} {
+      allow read, write: if clinicId == 'tae-eye';
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "태안과 재고·유통기한 관리",
+  "short_name": "태안과 재고",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F2F4F6",
+  "theme_color": "#3182F6",
+  "lang": "ko",
+  "description": "태안과 의약품·소모품 재고 및 유통기한(FEFO) 관리 웹앱"
+}

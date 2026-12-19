@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#3182F6" />
+  <title>태안과 재고·유통기한 관리</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <!-- Firebase Compat SDK (GitHub Pages 및 로컬 실행 모두 안정 지원) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <!-- GS1 DataMatrix / QR / Code128 카메라 바코드 스캐너 -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- PIN 잠금 오버레이 -->
+  <div id="pinOverlay" class="hidden fixed inset-0 z-[100] bg-[#F2F4F6] flex items-center justify-center p-4">
+    <div class="toss-card w-full max-w-[340px] p-6 sm:p-7 text-center">
+      <div class="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center mb-3" style="background:#E8F3FF;color:#3182F6;">
+        <i data-lucide="shield-check" class="w-6 h-6"></i>
+      </div>
+      <h2 class="text-[20px] font-bold tracking-tight" style="color:#191F28;">태안과 재고관리 잠금</h2>
+      <p id="pinHintText" class="text-[13px] mt-1" style="color:#8B95A1;">병원 공용 PIN 번호를 입력해 주세요</p>
+
+      <div id="pinDotsWrap" class="flex items-center justify-center gap-3 my-6 min-h-[20px]">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot hidden"></span>
+        <span class="pin-dot hidden"></span>
+      </div>
+
+      <p id="pinErrorMsg" class="hidden text-[12px] font-semibold mb-3" style="color:#F04452;">PIN 번호가 일치하지 않아요</p>
+
+      <div class="grid grid-cols-3 gap-2.5 mb-4" id="pinKeypad">
+        <button type="button" class="pin-key tabular-nums" data-key="1">1</button>
+        <button type="button" class="pin-key tabular-nums" data-key="2">2</button>
+        <button type="button" class="pin-key tabular-nums" data-key="3">3</button>
+        <button type="button" class="pin-key tabular-nums" data-key="4">4</button>
+        <button type="button" class="pin-key tabular-nums" data-key="5">5</button>
+        <button type="button" class="pin-key tabular-nums" data-key="6">6</button>
+        <button type="button" class="pin-key tabular-nums" data-key="7">7</button>
+        <button type="button" class="pin-key tabular-nums" data-key="8">8</button>
+        <button type="button" class="pin-key tabular-nums" data-key="9">9</button>
+        <button type="button" class="pin-key text-[13px] font-semibold" data-key="clear" style="color:#8B95A1;">초기화</button>
+        <button type="button" class="pin-key tabular-nums" data-key="0">0</button>
+        <button type="button" class="pin-key" data-key="back" aria-label="지우기"><i data-lucide="delete" class="w-5 h-5"></i></button>
+      </div>
+
+      <button type="button" id="btnPinSubmit" class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer mb-3">잠금 해제</button>
+
+      <label class="inline-flex items-center gap-2 text-[12px] cursor-pointer select-none" style="color:#4E5968;">
+        <input type="checkbox" id="pinRememberCheck" checked class="w-4 h-4 rounded accent-[#3182F6]" />
+        <span>이 병원 기기에서 7일간 잠금 유지 안 함</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Compact Unified Toss Header -->
+  <header class="bg-white/95 backdrop-blur-md sticky top-0 z-30 border-b border-black/[0.04]">
+    <div class="app-container py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+      <button id="btnHome" type="button" class="toss-btn flex items-center gap-2.5 min-w-0 text-left p-1 -m-1 rounded-2xl hover:bg-black/[0.03] transition-colors cursor-pointer" title="처음 화면으로 이동">
+        <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background:#E8F3FF;color:#3182F6;">
+          <i data-lucide="eye" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0 flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <h1 class="toss-title font-bold tracking-tight truncate" style="color:#191F28;">태안과 재고·유통기한 관리</h1>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0" style="background:#E8F3FF;color:#3182F6;">v2.0</span>
+          <span id="syncModeBadge" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums" style="background:#F2F4F6;color:#4E5968;">
+            <span id="syncModeDot" class="w-1.5 h-1.5 rounded-full" style="background:#8B95A1;"></span>
+            <span id="headerStatusLabel">연결 중...</span>
+          </span>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btnLockNow" type="button" class="hidden toss-btn toss-pill-btn p-2 rounded-xl cursor-pointer" title="화면 잠금" aria-label="화면 잠금">
+          <i data-lucide="lock" class="w-4 h-4"></i>
+        </button>
+        <button id="btnOpenSettings" type="button" class="toss-btn toss-pill-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[13px] font-semibold cursor-pointer" title="연결·AI·PIN 설정">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">설정</span>
+        </button>
+        <button id="btnOpenIntake" type="button" class="toss-btn toss-primary inline-flex items-center gap-1 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-semibold cursor-pointer">
+          <i data-lucide="scan-barcode" class="w-4 h-4"></i>
+          <span>입고·추가</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Local Mode Banner (Firestore 미연결 시 안내) -->
+  <div id="localModeBanner" class="hidden app-container pt-3">
+    <div class="bg-white rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-[#3182F6]/20 shadow-[0_1px_6px_rgba(25,31,40,0.03)]">
+      <div class="flex items-center gap-2 text-[12px] sm:text-[13px]" style="color:#4E5968;">
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0" style="background:#FFF3DC;color:#C97A00;">로컬 테스트 모드</span>
+        <span>현재 이 기기에만 저장돼요. 여러 병원 PC에서 실시간 동기화하려면 Firebase를 연결해 주세요.</span>
+      </div>
+      <button type="button" id="btnBannerSetupFirebase" class="toss-btn px-3 py-1.5 rounded-xl text-[12px] font-bold cursor-pointer shrink-0 self-start sm:self-auto" style="background:#E8F3FF;color:#3182F6;">Firebase 연결하기</button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="app-container py-3.5 sm:py-4 space-y-3.5 flex-1">
+    <!-- Loading State -->
+    <div id="loadingState" class="toss-card py-20 px-6 text-center">
+      <div class="w-8 h-8 mx-auto rounded-full border-[3px] border-[#E8F3FF] border-t-[#3182F6] spin mb-3"></div>
+      <p class="text-[14px] font-semibold" style="color:#4E5968;">재고 데이터를 불러오는 중이에요...</p>
+    </div>
+
+    <div id="dashboardContent" class="hidden space-y-3.5">
+      <!-- Compact KPI + Control Bar -->
+      <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <!-- Compact KPI Chips -->
+        <div class="grid grid-cols-2 sm:flex sm:items-center gap-2 flex-wrap">
+          <div class="bg-white rounded-2xl px-3.5 py-2 flex items-baseline gap-2 shadow-[0_1px_6px_rgba(25,31,40,0.03)]">
+            <span class="text-[12px] font-medium" style="color:#8B95A1;">총 품목</span>
+            <span class="text-[17px] font-bold tabular-nums" style="color:#191F28;" id="statProducts">0종</span>
+          </div>
+          <div class="bg-white rounded-2xl px-3.5 py-2 flex items-baseline gap-2 shadow-[0_1px_6px_rgba(25,31,40,0.03)]">
+            <span class="text-[12px] font-medium" style="color:#8B95A1;">총 재고</span>
+            <span class="text-[17px] font-bold tabular-nums" style="color:#3182F6;" id="statUnits">0개</span>
+          </div>
+          <button type="button" id="statOrderBtn" class="toss-btn bg-white rounded-2xl px-3.5 py-2 flex items-baseline gap-2 text-left cursor-pointer shadow-[0_1px_6px_rgba(25,31,40,0.03)]">
+            <span class="text-[12px] font-medium" style="color:#8B95A1;">발주 현황</span>
+            <span class="text-[17px] font-bold tabular-nums" style="color:#191F28;" id="statOrderCount">0건</span>
+          </button>
+          <div class="bg-white rounded-2xl px-3.5 py-2 flex items-baseline gap-2 min-w-0 shadow-[0_1px_6px_rgba(25,31,40,0.03)]">
+            <span class="text-[12px] font-medium shrink-0" style="color:#8B95A1;">최임박</span>
+            <span class="text-[13px] font-bold truncate max-w-[130px]" style="color:#191F28;" id="statSoonestName">-</span>
+            <span class="text-[12px] font-bold tabular-nums shrink-0" style="color:#3182F6;" id="statSoonestDate">-</span>
+          </div>
+        </div>
+
+        <!-- Search + View + Threshold -->
+        <div class="flex items-center gap-2 flex-wrap lg:flex-nowrap">
+          <div class="relative flex-1 lg:w-56">
+            <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style="color:#8B95A1;"></i>
+            <input
+              type="text"
+              id="searchInput"
+              placeholder="품목·로트·일련번호 검색"
+              class="w-full pl-8 pr-8 py-2 text-[13px] bg-white rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#3182F6]/30 shadow-[0_1px_6px_rgba(25,31,40,0.03)]"
+            />
+            <button type="button" id="btnClearSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer" style="color:#8B95A1;">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+          <div class="inline-flex p-1 bg-white rounded-2xl text-[12px] font-semibold shadow-[0_1px_6px_rgba(25,31,40,0.03)] shrink-0">
+            <button type="button" id="viewSummaryBtn" class="toss-btn px-3 py-1.5 rounded-xl cursor-pointer">요약</button>
+            <button type="button" id="viewLotsBtn" class="toss-btn px-3 py-1.5 rounded-xl cursor-pointer">로트</button>
+            <button type="button" id="viewOrdersBtn" class="toss-btn px-3 py-1.5 rounded-xl cursor-pointer">발주</button>
+          </div>
+
+          <div class="inline-flex items-center gap-0.5 bg-white rounded-2xl px-1.5 py-1 text-[11px] shadow-[0_1px_6px_rgba(25,31,40,0.03)] shrink-0">
+            <button type="button" data-threshold="30" class="threshold-btn toss-btn px-2 py-1 rounded-xl font-semibold cursor-pointer">30일</button>
+            <button type="button" data-threshold="60" class="threshold-btn toss-btn px-2 py-1 rounded-xl font-semibold cursor-pointer">60일</button>
+            <button type="button" data-threshold="90" class="threshold-btn toss-btn px-2 py-1 rounded-xl font-semibold cursor-pointer">90일</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Filter Pill -->
+      <div id="activeFilterBar" class="hidden flex items-center gap-2 text-[12px]">
+        <span class="inline-flex items-center px-2.5 py-1 rounded-full font-semibold" style="background:#FFECEE;color:#F04452;">발주 필요 품목만 보기</span>
+        <button type="button" id="btnResetFilters" class="font-medium underline cursor-pointer" style="color:#4E5968;">전체 보기</button>
+      </div>
+
+      <!-- Adaptive Product Cards Grid -->
+      <section id="productSummaryView" class="cards-grid" aria-label="품목별 재고 요약"></section>
+
+      <!-- Secondary Flat Lot Detail View -->
+      <section id="lotDetailView" class="hidden toss-card overflow-hidden" aria-label="로트별 상세 목록">
+        <div class="divide-y divide-[#F2F4F6]" id="lotDetailList"></div>
+      </section>
+
+      <!-- Orders View Section -->
+      <section id="ordersView" class="hidden space-y-4" aria-label="발주 관리">
+        <div class="flex items-center justify-between gap-3">
+          <button type="button" id="btnBackToSummary" class="toss-btn toss-pill-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-semibold cursor-pointer">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i><span>품목 요약</span>
+          </button>
+          <button type="button" id="btnOpenOrderCreate" class="toss-btn toss-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold cursor-pointer">
+            <i data-lucide="plus" class="w-4 h-4"></i><span>발주 등록</span>
+          </button>
+        </div>
+        <div class="toss-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-[#F2F4F6] flex items-center justify-between">
+            <h3 class="text-[15px] font-bold" style="color:#191F28;">발주 중 (입고 대기)</h3>
+            <span id="pendingOrdersCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="background:#FFF3DC;color:#C97A00;">0건</span>
+          </div>
+          <div id="pendingOrdersList" class="divide-y divide-[#F2F4F6]"></div>
+        </div>
+        <div class="toss-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-[#F2F4F6] flex items-center justify-between">
+            <h3 class="text-[15px] font-bold" style="color:#191F28;">발주 검토 (재고 부족)</h3>
+            <span id="orderNeededCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="background:#FFECEE;color:#F04452;">0건</span>
+          </div>
+          <div id="orderNeededList" class="divide-y divide-[#F2F4F6]"></div>
+        </div>
+        <div class="toss-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-[#F2F4F6]">
+            <h3 class="text-[15px] font-bold" style="color:#191F28;">최근 처리 내역 (입고 완료·취소)</h3>
+          </div>
+          <div id="recentOrdersList" class="divide-y divide-[#F2F4F6]"></div>
+        </div>
+      </section>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden toss-card py-14 px-6 text-center">
+        <p class="text-[15px] font-bold" style="color:#191F28;">표시할 품목이 없어요</p>
+        <p class="text-[13px] mt-1" style="color:#8B95A1;">검색어나 필터를 초기화하거나 새 물품을 입고해 보세요.</p>
+        <div class="mt-4 flex items-center justify-center gap-2 flex-wrap">
+          <button type="button" id="btnEmptySeedImport" class="toss-btn toss-pill-btn px-4 py-2 rounded-xl text-[13px] font-semibold cursor-pointer">초기 데이터(5종 32건) 불러오기</button>
+          <button type="button" id="btnEmptyAdd" class="toss-btn toss-primary px-4 py-2 rounded-xl text-[13px] font-semibold cursor-pointer">물품 입고하기</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="pt-2 pb-5 text-center text-[11px]" style="color:#8B95A1;">
+      <span class="inline-flex items-center gap-1.5">
+        <span id="footerDot" class="w-1.5 h-1.5 rounded-full" style="background:#00A854;"></span>
+        <span id="footerLabel">태안과 재고·유통기한 관리 v2.0 · GitHub Pages + Firestore</span>
+      </span>
+    </footer>
+  </main>
+
+  <!-- ===== 통합 입고·추가 모달 (바코드 스캔 / 사진 AI / 텍스트 붙여넣기 / 직접 입력) ===== -->
+  <div id="intakeModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-2xl rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between shrink-0 border-b border-[#F2F4F6]">
+        <div>
+          <h2 class="text-[18px] font-bold" style="color:#191F28;">새 물품 입고 · 등록</h2>
+          <p class="text-[12px] mt-0.5" style="color:#8B95A1;">바코드 연속 스캔, 박스 사진, 텍스트 붙여넣기로 빠르게 등록하세요</p>
+        </div>
+        <button type="button" data-close-modal="intakeModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 4 Intake Tabs -->
+      <div class="px-5 pt-3 pb-2 shrink-0">
+        <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#F2F4F6] text-[12px] font-bold">
+          <button type="button" data-intake-tab="scan" class="intake-tab-btn toss-btn py-2 rounded-xl cursor-pointer flex items-center justify-center gap-1">
+            <i data-lucide="scan-barcode" class="w-3.5 h-3.5"></i><span>바코드</span>
+          </button>
+          <button type="button" data-intake-tab="photo" class="intake-tab-btn toss-btn py-2 rounded-xl cursor-pointer flex items-center justify-center gap-1">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i><span>사진 AI</span>
+          </button>
+          <button type="button" data-intake-tab="text" class="intake-tab-btn toss-btn py-2 rounded-xl cursor-pointer flex items-center justify-center gap-1">
+            <i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i><span>텍스트</span>
+          </button>
+          <button type="button" data-intake-tab="manual" class="intake-tab-btn toss-btn py-2 rounded-xl cursor-pointer flex items-center justify-center gap-1">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>직접입력</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab Panels Container -->
+      <div class="px-6 pb-6 pt-2 overflow-y-auto flex-1 space-y-4">
+
+        <!-- TAB 1: 바코드 스캔 (GS1 2D/1D 연속 스캔) -->
+        <div id="intakePanel-scan" class="space-y-3.5">
+          <div class="rounded-2xl overflow-hidden bg-[#191F28] relative min-h-[210px] flex items-center justify-center">
+            <div id="scannerViewport" class="w-full h-[230px] flex items-center justify-center">
+              <div class="text-center px-6 py-8">
+                <i data-lucide="scan-barcode" class="w-9 h-9 mx-auto mb-2 text-white/60"></i>
+                <p class="text-[13px] font-semibold text-white">GS1 2D 바코드(DataMatrix) 연속 스캔</p>
+                <p class="text-[11px] mt-1 text-white/60">표준코드(01) · 유통기한(17) · 로트(10) · 일련번호(21) 자동 분리</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" id="btnStartScan" class="toss-btn toss-primary flex-1 py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-4 h-4"></i><span>카메라 스캔 시작</span>
+            </button>
+            <button type="button" id="btnStopScan" class="hidden toss-btn toss-pill-btn flex-1 py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer">카메라 중지</button>
+          </div>
+
+          <!-- PC USB 바코드 스캐너 또는 수동 바코드 문자열 입력 -->
+          <div class="flex gap-2">
+            <input type="text" id="manualBarcodeInput" placeholder="USB 스캐너로 찍거나 GS1 문자열 입력 후 Enter" class="toss-input px-3.5 py-2.5 text-[13px] tabular-nums flex-1" />
+            <button type="button" id="btnAddManualBarcode" class="toss-btn toss-pill-btn px-3.5 py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer shrink-0">추가</button>
+          </div>
+
+          <!-- 스캔 누적 큐 -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold" style="color:#4E5968;">스캔 대기 목록 (<span id="scanQueueCount" class="tabular-nums text-[#3182F6]">0</span>건)</span>
+              <button type="button" id="btnClearScanQueue" class="text-[12px] font-semibold cursor-pointer" style="color:#8B95A1;">목록 비우기</button>
+            </div>
+            <div id="scanQueueList" class="space-y-2 max-h-56 overflow-y-auto">
+              <div class="rounded-2xl p-4 text-center text-[12px]" style="background:#F9FAFB;color:#8B95A1;">박스의 2D 바코드를 비추면 자동으로 품목과 일련번호가 쌓여요.</div>
+            </div>
+          </div>
+
+          <button type="button" id="btnCommitScanQueue" disabled class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">스캔 목록 전체 입고 등록</button>
+        </div>
+
+        <!-- TAB 2: 사진 AI 인식 -->
+        <div id="intakePanel-photo" class="hidden space-y-3.5">
+          <!-- API 키 미설정 경고 -->
+          <div id="aiKeyMissingBox" class="hidden rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" style="background:#FFF3DC;">
+            <div class="text-[12px]" style="color:#8A5300;">
+              <p class="font-bold">Google AI Studio 무료 API 키가 아직 없어요</p>
+              <p class="mt-0.5">설정에서 무료 API 키를 한 번만 저장하면 박스 사진을 바로 판독해 드려요. (카드 등록 없이 0원)</p>
+            </div>
+            <button type="button" id="btnGoSettingsForAi" class="toss-btn px-3 py-1.5 rounded-xl text-[12px] font-bold bg-white cursor-pointer shrink-0" style="color:#C97A00;">API 키 설정</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
+              <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="hidden" />
+              <i data-lucide="camera" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
+              <div class="text-[13px] font-bold" style="color:#191F28;">카메라로 촬영</div>
+              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">박스 라벨 바로 찍기</div>
+            </label>
+            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
+              <input type="file" id="photoGalleryInput" accept="image/*" multiple class="hidden" />
+              <i data-lucide="images" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
+              <div class="text-[13px] font-bold" style="color:#191F28;">사진 여러 장 선택</div>
+              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">최대 6장 동시 분석</div>
+            </label>
+          </div>
+
+          <!-- 선택한 사진 썸네일 -->
+          <div id="photoThumbs" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
+
+          <button type="button" id="btnRunAiVision" disabled class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer inline-flex items-center justify-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4"></i><span id="btnRunAiVisionLabel">사진 AI 판독 시작</span>
+          </button>
+
+          <!-- AI 판독 결과 편집 목록 -->
+          <div id="aiPreviewWrap" class="hidden space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold" style="color:#4E5968;">AI 판독 결과 (수정 후 등록 가능)</span>
+              <span id="aiPreviewCount" class="text-[12px] font-bold tabular-nums" style="color:#3182F6;">0건</span>
+            </div>
+            <div id="aiPreviewList" class="space-y-2.5"></div>
+            <button type="button" id="btnCommitAiPreview" class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">판독 결과 전체 입고 등록</button>
+          </div>
+        </div>
+
+        <!-- TAB 3: 텍스트 일괄 붙여넣기 -->
+        <div id="intakePanel-text" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-[12px] font-bold" style="color:#4E5968;">입고 텍스트 / 바코드 목록 / JSON 붙여넣기</label>
+            <button type="button" id="btnInsertTextSample" class="text-[12px] font-semibold cursor-pointer" style="color:#3182F6;">예시 넣기</button>
+          </div>
+          <textarea
+            id="bulkTextInput"
+            rows="5"
+            placeholder="예시 1) 아이덴젤트 프리필드시린지 / 6RIQ03P21 / 2028-04-24 / 5개&#10;예시 2) (01)08806238002616(17)280424(10)6RIQ03P21(21)6571887427937&#10;예시 3) 채팅에서 추출한 JSON 그대로 붙여넣기"
+            class="toss-input p-3.5 text-[13px] font-mono resize-none leading-relaxed"
+          ></textarea>
+          <button type="button" id="btnParseBulkText" class="toss-btn toss-pill-btn w-full py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer">미리보기 변환</button>
+
+          <div id="textPreviewWrap" class="hidden space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold" style="color:#4E5968;">변환된 입고 목록</span>
+              <span id="textPreviewCount" class="text-[12px] font-bold tabular-nums" style="color:#3182F6;">0건</span>
+            </div>
+            <div id="textPreviewList" class="space-y-2"></div>
+            <button type="button" id="btnCommitTextPreview" class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">변환 목록 전체 입고 등록</button>
+          </div>
+        </div>
+
+        <!-- TAB 4: 직접 입력 -->
+        <form id="addLotForm" class="hidden space-y-3">
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">품목명 *</label>
+            <input type="text" id="fName" list="productNameDatalist" required placeholder="예: 아이덴젤트 프리필드시린지" class="toss-input px-4 py-2.5 text-[14px]" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">분류 *</label>
+              <select id="fCategory" class="toss-input px-3.5 py-2.5 text-[14px]">
+                <option value="주사제">주사제</option>
+                <option value="의약품">의약품</option>
+                <option value="소모품">소모품</option>
+                <option value="검사시약">검사시약</option>
+                <option value="기타">기타</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) *</label>
+              <input type="date" id="fExpiry" required class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">수량 *</label>
+              <input type="number" id="fQty" min="1" value="1" required class="toss-input px-3.5 py-2.5 text-[14px] font-bold tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">단위</label>
+              <input type="text" id="fUnit" value="개" required class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">로트(Lot)</label>
+              <input type="text" id="fLot" placeholder="LOT" class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">표준코드</label>
+              <input type="text" id="fCode" placeholder="0880..." class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">제조사</label>
+              <input type="text" id="fMfg" placeholder="셀트리온, 알콘" class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">성분명</label>
+              <input type="text" id="fIngredient" placeholder="성분/설명" class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">보관위치</label>
+              <input type="text" id="fLocation" value="냉장고" class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">일련번호 (선택, 쉼표 또는 줄바꿈 구분)</label>
+            <textarea id="fSerials" rows="2" placeholder="비워두면 수량만큼 '미입력'으로 등록됩니다" class="toss-input px-3.5 py-2.5 text-[13px] resize-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">메모</label>
+            <input type="text" id="fNote" placeholder="REF, 제조일자 등" class="toss-input px-3.5 py-2.5 text-[14px]" />
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" data-close-modal="intakeModal" class="toss-btn toss-pill-btn flex-1 py-3 rounded-2xl text-[14px] font-semibold cursor-pointer">취소</button>
+            <button type="submit" id="addLotSubmitBtn" class="toss-btn toss-primary flex-1 py-3 rounded-2xl text-[14px] font-bold cursor-pointer">재고에 등록</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 설정 모달 (Firebase / Gemini 무료 AI 키 / PIN 잠금 / 초기 데이터 & CSV 백업) ===== -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-lg rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between shrink-0 border-b border-[#F2F4F6]">
+        <h2 class="text-[18px] font-bold" style="color:#191F28;">태안과 앱 설정</h2>
+        <button type="button" data-close-modal="settingsModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="px-6 py-4 overflow-y-auto space-y-5">
+        <!-- 1. Firebase 실시간 동기화 -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[14px] font-bold" style="color:#191F28;">1. Firebase Firestore 실시간 동기화</h3>
+            <span id="settingsFbStatus" class="px-2 py-0.5 rounded-full text-[11px] font-bold" style="background:#F2F4F6;color:#4E5968;">로컬 모드</span>
+          </div>
+          <p class="text-[12px] leading-relaxed" style="color:#8B95A1;">
+            Firebase 콘솔의 <code class="px-1 py-0.5 rounded bg-[#F2F4F6]">firebaseConfig</code> 객체를 붙여넣으면 병원 내 모든 PC·모바일이 실시간 연동돼요.
+            (GitHub의 <code class="px-1 py-0.5 rounded bg-[#F2F4F6]">js/firebase-config.js</code>에 넣으면 PC마다 입력할 필요가 없어요.)
+          </p>
+          <textarea id="settingsFirebaseInput" rows="4" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }' class="toss-input p-3 text-[12px] font-mono resize-none"></textarea>
+          <div class="flex gap-2">
+            <button type="button" id="btnSaveFirebaseCfg" class="toss-btn toss-primary flex-1 py-2.5 rounded-xl text-[13px] font-bold cursor-pointer">Firebase 연결 저장</button>
+            <button type="button" id="btnDisconnectFirebase" class="toss-btn toss-pill-btn px-3.5 py-2.5 rounded-xl text-[13px] font-semibold cursor-pointer">로컬 전환</button>
+          </div>
+        </section>
+
+        <div class="h-px bg-[#F2F4F6]"></div>
+
+        <!-- 2. Google AI Studio 무료 API 키 -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[14px] font-bold" style="color:#191F28;">2. 사진 AI 인식 (Google AI Studio 무료 키)</h3>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold" style="background:#E8F8EE;color:#00A854;">이 기기만 보관</span>
+          </div>
+          <p class="text-[12px] leading-relaxed" style="color:#8B95A1;">
+            무료 티어 API 키를 입력하면 의약품 박스 사진을 자동 판독해요. 키는 서버나 GitHub에 올라가지 않고 현재 브라우저에만 저장됩니다.
+          </p>
+          <input type="password" id="settingsGeminiKey" placeholder="AIzaSy... (Google AI Studio API 키)" class="toss-input px-3.5 py-2.5 text-[13px] font-mono" />
+          <div class="flex items-center gap-2">
+            <select id="settingsGeminiModel" class="toss-input px-3 py-2.5 text-[13px] flex-1">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (정확도 추천)</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (빠름 · 넉넉한 한도)</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            </select>
+            <button type="button" id="btnSaveGeminiKey" class="toss-btn toss-primary px-4 py-2.5 rounded-xl text-[13px] font-bold cursor-pointer shrink-0">저장</button>
+          </div>
+        </section>
+
+        <div class="h-px bg-[#F2F4F6]"></div>
+
+        <!-- 3. 병원 공용 PIN 잠금 -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[14px] font-bold" style="color:#191F28;">3. 병원 공용 PIN 잠금</h3>
+            <label class="inline-flex items-center gap-2 text-[12px] font-semibold cursor-pointer" style="color:#4E5968;">
+              <input type="checkbox" id="settingsPinEnabled" class="w-4 h-4 accent-[#3182F6]" />
+              <span>잠금 사용</span>
+            </label>
+          </div>
+          <p class="text-[12px]" style="color:#8B95A1;">4~6자리 숫자를 설정하면 외부인 열람을 막고 모든 병원 PC에 동일 PIN이 적용돼요.</p>
+          <div class="flex gap-2">
+            <input type="password" inputmode="numeric" maxlength="6" id="settingsPinInput" placeholder="새 PIN 숫자 4~6자리" class="toss-input px-3.5 py-2.5 text-[13px] tabular-nums flex-1" />
+            <button type="button" id="btnSavePin" class="toss-btn toss-primary px-4 py-2.5 rounded-xl text-[13px] font-bold cursor-pointer shrink-0">PIN 적용</button>
+          </div>
+        </section>
+
+        <div class="h-px bg-[#F2F4F6]"></div>
+
+        <!-- 4. 데이터 이관 및 엑셀/CSV 백업 -->
+        <section class="space-y-2.5">
+          <h3 class="text-[14px] font-bold" style="color:#191F28;">4. 데이터 이관 · 엑셀(CSV) 백업</h3>
+          <button type="button" id="btnImportSeedData" class="toss-btn w-full py-2.5 px-4 rounded-xl text-[13px] font-bold cursor-pointer flex items-center justify-center gap-1.5" style="background:#E8F3FF;color:#3182F6;">
+            <i data-lucide="database-backup" class="w-4 h-4"></i>
+            <span>기존 시트 초기 데이터 (5종 · 7로트 · 32건) 가져오기</span>
+          </button>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button type="button" id="btnCsvSummary" class="toss-btn toss-pill-btn py-2 rounded-xl text-[12px] font-semibold cursor-pointer">재고현황 CSV</button>
+            <button type="button" id="btnCsvSerials" class="toss-btn toss-pill-btn py-2 rounded-xl text-[12px] font-semibold cursor-pointer">일련번호 CSV</button>
+            <button type="button" id="btnCsvOrders" class="toss-btn toss-pill-btn py-2 rounded-xl text-[12px] font-semibold cursor-pointer">발주현황 CSV</button>
+            <button type="button" id="btnJsonBackup" class="toss-btn toss-pill-btn py-2 rounded-xl text-[12px] font-semibold cursor-pointer">전체 JSON</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lot Picker Modal (+1 when multiple lots) -->
+  <div id="lotPickerModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden">
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between">
+        <div>
+          <h2 class="text-[17px] font-bold" style="color:#191F28;">어떤 로트로 입고할까요?</h2>
+          <p id="lotPickerProductName" class="text-[13px] mt-0.5" style="color:#8B95A1;"></p>
+        </div>
+        <button type="button" data-close-modal="lotPickerModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="lotPickerList" class="px-4 pb-3 space-y-2"></div>
+      <div class="px-6 py-4 flex items-center justify-between bg-[#F9FAFB]">
+        <button type="button" id="btnLotPickerNewLot" class="text-[13px] font-bold cursor-pointer" style="color:#3182F6;">+ 새 로트 입고</button>
+        <button type="button" data-close-modal="lotPickerModal" class="text-[13px] font-semibold cursor-pointer" style="color:#4E5968;">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Safety Stock Modal -->
+  <div id="safetyModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden">
+      <div class="px-6 pt-5 pb-2 flex items-center justify-between">
+        <h2 class="text-[17px] font-bold" style="color:#191F28;">발주 기준 설정</h2>
+        <button type="button" data-close-modal="safetyModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="safetyForm" class="px-6 pb-6 pt-2 space-y-4">
+        <input type="hidden" id="safetyProductName" />
+        <p class="text-[13px] leading-relaxed" style="color:#4E5968;" id="safetyModalDesc"></p>
+        <div class="flex items-center gap-2.5 bg-[#F2F4F6] rounded-2xl px-4 py-3">
+          <input type="number" id="safetyInput" min="0" step="1" class="flex-1 bg-transparent text-[22px] font-bold tabular-nums focus:outline-none" style="color:#191F28;" />
+          <span class="text-[15px] font-semibold" style="color:#4E5968;" id="safetyUnitLabel">개</span>
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button type="button" data-close-modal="safetyModal" class="toss-btn toss-pill-btn flex-1 py-3 rounded-2xl text-[14px] font-semibold cursor-pointer">취소</button>
+          <button type="submit" class="toss-btn toss-primary flex-1 py-3 rounded-2xl text-[14px] font-semibold cursor-pointer">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create Order Modal -->
+  <div id="orderCreateModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-md rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden">
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between shrink-0">
+        <h2 class="text-[18px] font-bold" style="color:#191F28;">발주 등록</h2>
+        <button type="button" data-close-modal="orderCreateModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="orderCreateForm" class="px-6 pb-6 pt-1 space-y-3">
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">품목명 *</label>
+          <input type="text" id="orderCreateName" list="productNameDatalist" required placeholder="품목명을 입력하거나 선택하세요" class="toss-input px-4 py-2.5 text-[14px]" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">발주 수량 *</label>
+            <input type="number" id="orderCreateQty" min="1" value="1" required class="toss-input px-3.5 py-2.5 text-[14px] font-bold tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">단위</label>
+            <input type="text" id="orderCreateUnit" value="개" required class="toss-input px-3.5 py-2.5 text-[14px]" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">공급처 (선택)</label>
+          <input type="text" id="orderCreateSupplier" placeholder="도매상 / 제약사" class="toss-input px-3.5 py-2.5 text-[14px]" />
+        </div>
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">발주 메모 (선택)</label>
+          <input type="text" id="orderCreateNote" placeholder="긴급 여부, 담당자 등" class="toss-input px-3.5 py-2.5 text-[14px]" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" data-close-modal="orderCreateModal" class="toss-btn toss-pill-btn flex-1 py-3 rounded-2xl text-[14px] font-semibold cursor-pointer">취소</button>
+          <button type="submit" id="orderCreateSubmitBtn" class="toss-btn toss-primary flex-1 py-3 rounded-2xl text-[14px] font-bold cursor-pointer">발주 등록</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Receive Order Modal -->
+  <div id="orderReceiveModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-md rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="text-[18px] font-bold" style="color:#191F28;">입고 완료 처리</h2>
+          <p class="text-[12px] mt-0.5" style="color:#8B95A1;">입고 확정 시 재고·일련번호 목록에 자동 반영됩니다.</p>
+        </div>
+        <button type="button" data-close-modal="orderReceiveModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer" style="color:#8B95A1;"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="orderReceiveForm" class="px-6 pb-6 pt-1 space-y-3 overflow-y-auto">
+        <input type="hidden" id="orderReceiveId" />
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">품목명</label>
+          <input type="text" id="orderReceiveName" readonly class="toss-input px-4 py-2.5 text-[14px] font-bold" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">실입고 수량 *</label>
+            <input type="number" id="orderReceiveQty" min="1" required class="toss-input px-3.5 py-2.5 text-[14px] font-bold tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">단위</label>
+            <input type="text" id="orderReceiveUnit" readonly class="toss-input px-3.5 py-2.5 text-[14px]" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">로트번호 (Lot)</label>
+            <input type="text" id="orderReceiveLot" placeholder="LOT" class="toss-input px-3.5 py-2.5 text-[14px]" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) *</label>
+            <input type="date" id="orderReceiveExpiry" required class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">일련번호 (선택, 쉼표·줄바꿈 구분)</label>
+          <textarea id="orderReceiveSerials" rows="2" placeholder="비워두면 수량만큼 '미입력'으로 등록" class="toss-input px-3.5 py-2.5 text-[13px] resize-none"></textarea>
+        </div>
+        <div>
+          <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">입고 메모 (선택)</label>
+          <input type="text" id="orderReceiveNote" placeholder="비고" class="toss-input px-3.5 py-2.5 text-[14px]" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" data-close-modal="orderReceiveModal" class="toss-btn toss-pill-btn flex-1 py-3 rounded-2xl text-[14px] font-semibold cursor-pointer">취소</button>
+          <button type="submit" id="orderReceiveSubmitBtn" class="toss-btn toss-primary flex-1 py-3 rounded-2xl text-[14px] font-bold cursor-pointer">입고 확정</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <datalist id="productNameDatalist"></datalist>
+
+  <!-- Floating Toss Dark Toast -->
+  <div id="toastContainer" class="fixed bottom-5 left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+  <!-- App Scripts -->
+  <script src="./js/firebase-config.js"></script>
+  <script src="./js/seed-data.js"></script>
+  <script src="./js/gs1-parser.js"></script>
+  <script src="./js/db.js"></script>
+  <script src="./js/scanner.js"></script>
+  <script src="./js/ai-vision.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
