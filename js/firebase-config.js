@@ -14,11 +14,11 @@ window.TAE_APP_CONFIG = {
   version: 'v2.0',
   // 아래 firebase 객체에 본인 Firebase 프로젝트 설정을 넣으면 모든 병원 PC에서 즉시 연동됩니다.
   firebase: {
-    apiKey: '',
-    authDomain: '',
-    projectId: '',
-    storageBucket: '',
-    messagingSenderId: '',
-    appId: ''
+    apiKey: "AIzaSyBLelccgEhQCNFeVqMUg1EXAfgDGhmOyEo",
+    authDomain: "tae-eye-inventory.firebaseapp.com",
+    projectId: "tae-eye-inventory",
+    storageBucket: "tae-eye-inventory.firebasestorage.app",
+    messagingSenderId: "122147244886",
+    appId: "1:122147244886:web:c31ae98b9d1013fe1aa4f7"
   }
 };
