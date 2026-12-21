@@ -224,7 +224,7 @@
       statusLabel.textContent = `실시간 동기화 · ${snap.updatedAt.slice(11)}`;
       banner.classList.add('hidden');
       footerDot.style.background = '#00A854';
-      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.1 · Firestore 실시간 동기화 (${snap.clinicId})`;
+      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.2 · Firestore 실시간 동기화 (${snap.clinicId})`;
     } else {
       dot.style.background = '#C97A00';
       badge.style.background = '#FFF3DC';
@@ -232,7 +232,7 @@
       statusLabel.textContent = '로컬 모드';
       banner.classList.remove('hidden');
       footerDot.style.background = '#C97A00';
-      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.1 · 로컬 모드 (설정에서 Firebase 연결 가능)';
+      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.2 · 로컬 모드 (설정에서 Firebase 연결 가능)';
     }
 
     document.getElementById('loadingState').classList.add('hidden');

@@ -117,7 +117,7 @@
       throw new Error('NO_API_KEY');
     }
 
-    const selectedModel = global.InventoryDB.getGeminiModel() || 'gemini-2.5-flash';
+    const selectedModel = global.InventoryDB.getGeminiModel() || 'gemini-3.5-flash-lite';
     const fileArr = Array.from(files || []).slice(0, MAX_PHOTOS);
     if (!fileArr.length) {
       throw new Error('분석할 사진을 선택해 주세요.');
@@ -173,8 +173,8 @@
       '{"items":[{"name":"품목명","standardCode":"0880...","lot":"제조번호","expiryDate":"YYYY-MM-DD","qty":1,"unit":"개","category":"주사제|의약품|소모품|검사시약|기타","manufacturer":"제조사","ingredient":"성분명","location":"냉장고|처치실","serials":["일련번호1"],"note":"추가정보(거래명세서 공급처, REF, MFG 등)"}]}'
     ].join('\n');
 
-    // 선택 모델이 404(모델명 변경/미지원)일 때 자동으로 안전 폴백 모델 1회 재시도
-    const fallbackChain = [selectedModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+    // 선택 모델이 미지원/종료(404 또는 no longer available)일 때 자동으로 최신 모델로 폴백 재시도
+    const fallbackChain = [selectedModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
       .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     let json = null;
@@ -186,7 +186,10 @@
         break;
       } catch (err) {
         lastErr = err;
-        if (err.status === 404) {
+        const isModelUnavailable =
+          err.status === 404 ||
+          ((err.status === 400 || err.status === 403) && /no longer available|not found|not supported|deprecated/i.test(err.message || ''));
+        if (isModelUnavailable) {
           continue;
         }
         break;
@@ -195,10 +198,10 @@
 
     if (lastErr) {
       if (lastErr.status === 400 || lastErr.status === 401 || lastErr.status === 403) {
-        throw new Error(`API 키 또는 권한 오류예요. [설정]에서 Google AI Studio API 키를 다시 확인해 주세요. (${lastErr.message})`);
+        throw new Error(`API 키 또는 모델 권한 오류예요. [설정]에서 API 키와 모델을 확인해 주세요. (${lastErr.message})`);
       }
       if (lastErr.status === 429) {
-        throw new Error('무료 사용량 분당 한도에 도달했어요. 30~60초 뒤 다시 시도하거나 설정에서 gemini-2.5-flash-lite 모델로 바꿔 보세요.');
+        throw new Error('무료 사용량 분당 한도에 도달했어요. 30~60초 뒤 다시 시도하거나 설정에서 gemini-3.5-flash-lite 모델로 바꿔 보세요.');
       }
       throw lastErr;
     }
