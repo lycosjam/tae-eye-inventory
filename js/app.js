@@ -224,7 +224,7 @@
       statusLabel.textContent = `실시간 동기화 · ${snap.updatedAt.slice(11)}`;
       banner.classList.add('hidden');
       footerDot.style.background = '#00A854';
-      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.0 · Firestore 실시간 동기화 (${snap.clinicId})`;
+      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.1 · Firestore 실시간 동기화 (${snap.clinicId})`;
     } else {
       dot.style.background = '#C97A00';
       badge.style.background = '#FFF3DC';
@@ -232,7 +232,7 @@
       statusLabel.textContent = '로컬 모드';
       banner.classList.remove('hidden');
       footerDot.style.background = '#C97A00';
-      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.0 · 로컬 모드 (설정에서 Firebase 연결 가능)';
+      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.1 · 로컬 모드 (설정에서 Firebase 연결 가능)';
     }
 
     document.getElementById('loadingState').classList.add('hidden');
@@ -654,7 +654,7 @@
     document.getElementById('lotPickerModal').classList.remove('hidden');
   }
 
-  // ===== 통합 입고 모달 (사진 AI / 바코드 스캔 / 텍스트 / 직접입력) =====
+  // ===== 통합 입고 모달 (바코드 스캔 / 사진 AI / 텍스트 / 직접입력) =====
   function switchIntakeTab(tab) {
     if (tab !== 'scan' && Scanner.isActive()) {
       stopCameraScanner();
@@ -667,7 +667,7 @@
       btn.style.boxShadow = active ? '0 1px 4px rgba(25,31,40,0.08)' : 'none';
     });
 
-    ['photo', 'scan', 'text', 'manual'].forEach(t => {
+    ['scan', 'photo', 'text', 'manual'].forEach(t => {
       const panel = t === 'manual' ? document.getElementById('addLotForm') : document.getElementById(`intakePanel-${t}`);
       panel.classList.toggle('hidden', t !== tab);
     });
@@ -682,6 +682,7 @@
   function openIntakeModal(initialTab, prefillProductName) {
     document.getElementById('intakeModal').classList.remove('hidden');
     switchIntakeTab(initialTab || 'photo');
+    setAiError('');
     if (prefillProductName) {
       document.getElementById('fName').value = prefillProductName;
       autofillManualFormByProductName(prefillProductName);
@@ -841,6 +842,18 @@
       showToast(`총 ${res.totalAddedUnits}개 입고가 등록되었어요!`);
     } catch (err) {
       showToast('등록 실패: ' + (err.message || err), { isError: true });
+    }
+  }
+
+  function setAiError(msg) {
+    const box = document.getElementById('aiErrorBox');
+    if (!box) return;
+    if (!msg) {
+      box.textContent = '';
+      box.classList.add('hidden');
+    } else {
+      box.textContent = msg;
+      box.classList.remove('hidden');
     }
   }
 
@@ -1166,6 +1179,7 @@
       if (!files.length) return;
       const maxPhotos = (Vision && Vision.MAX_PHOTOS) || 8;
       selectedPhotoFiles = [...selectedPhotoFiles, ...files].slice(0, maxPhotos);
+      setAiError('');
       renderPhotoThumbs();
       e.target.value = '';
     };
@@ -1175,17 +1189,20 @@
       const btn = e.target.closest('button[data-remove-photo]');
       if (!btn) return;
       selectedPhotoFiles.splice(Number(btn.dataset.removePhoto), 1);
+      setAiError('');
       renderPhotoThumbs();
     });
     document.getElementById('btnRunAiVision').addEventListener('click', async () => {
       if (!selectedPhotoFiles.length) return;
       const btn = document.getElementById('btnRunAiVision');
       const label = document.getElementById('btnRunAiVisionLabel');
+      setAiError('');
       btn.disabled = true;
       label.textContent = 'AI가 사진·거래명세서를 판독하고 있어요...';
       try {
         const items = await Vision.analyzePhotos(selectedPhotoFiles, serverLots);
         if (!items.length) {
+          setAiError('사진에서 제품 정보를 찾지 못했어요. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
           showToast('사진에서 제품 정보를 찾지 못했어요.', { isError: true });
         } else {
           setPreviewArray('ai', items);
@@ -1194,9 +1211,12 @@
       } catch (err) {
         if (err.message === 'NO_API_KEY') {
           document.getElementById('aiKeyMissingBox').classList.remove('hidden');
+          setAiError('먼저 [설정]에서 Google AI Studio 무료 API 키를 저장해 주세요.');
           showToast('먼저 설정에서 Google AI Studio API 키를 입력해 주세요.', { isError: true });
         } else {
-          showToast(err.message || 'AI 판독 실패', { isError: true });
+          const msg = err.message || 'AI 판독 실패';
+          setAiError(msg);
+          showToast(msg, { isError: true });
         }
       } finally {
         btn.disabled = selectedPhotoFiles.length === 0;
@@ -1371,7 +1391,7 @@
     document.querySelectorAll('[data-close-modal]').forEach((b) => {
       b.addEventListener('click', () => closeModal(b.dataset.closeModal));
     });
-    ['intakeModal', 'settingsModal', 'lotPickerModal', 'safetyModal', 'orderCreateModal', 'orderReceiveModal'].forEach((id) => {
+    ['intakeModal', 'settingsModal', 'deductConfirmModal', 'lotPickerModal', 'safetyModal', 'orderCreateModal', 'orderReceiveModal'].forEach((id) => {
       const el = document.getElementById(id);
       el.addEventListener('click', (e) => {
         if (e.target === el) closeModal(id);
