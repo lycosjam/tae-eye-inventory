@@ -114,12 +114,31 @@
     else localStorage.setItem(LS_GEMINI_KEY, clean);
   }
 
+  const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+  const ALLOWED_GEMINI_MODELS = new Set([
+    'gemini-4-hydrogen',
+    'gemini-3.5-flash-lite',
+    'gemini-4-neon'
+  ]);
+  const LEGACY_GEMINI_MODEL_MAP = {
+    'gemini-2.5-flash': 'gemini-4-hydrogen',
+    'gemini-2.0-flash': 'gemini-4-hydrogen',
+    'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite'
+  };
+
   function getGeminiModel() {
-    return localStorage.getItem(LS_GEMINI_MODEL) || 'gemini-2.5-flash';
+    const raw = norm(localStorage.getItem(LS_GEMINI_MODEL));
+    if (!raw) return DEFAULT_GEMINI_MODEL;
+    if (ALLOWED_GEMINI_MODELS.has(raw)) return raw;
+    const migrated = LEGACY_GEMINI_MODEL_MAP[raw] || DEFAULT_GEMINI_MODEL;
+    localStorage.setItem(LS_GEMINI_MODEL, migrated);
+    return migrated;
   }
 
   function setGeminiModel(model) {
-    localStorage.setItem(LS_GEMINI_MODEL, norm(model) || 'gemini-2.5-flash');
+    const clean = norm(model);
+    const next = ALLOWED_GEMINI_MODELS.has(clean) ? clean : DEFAULT_GEMINI_MODEL;
+    localStorage.setItem(LS_GEMINI_MODEL, next);
   }
 
   function isPinUnlockedLocally() {

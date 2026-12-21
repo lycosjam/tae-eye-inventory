@@ -23,12 +23,13 @@
   let isBusy = false;
 
   // 입고 모달 임시 상태
-  let currentIntakeTab = 'scan';
+  let currentIntakeTab = 'photo';
   let scanQueue = [];       // GS1 바코드 스캔 대기 항목
   let selectedPhotoFiles = [];
   let aiPreviewItems = [];
   let textPreviewItems = [];
   let lotPickerCurrentProduct = '';
+  let pendingDeductProduct = '';
 
   // PIN 입력 상태
   let pinBuffer = '';
@@ -554,46 +555,84 @@
   }
 
   // ===== 핵심 재고 액션 =====
+  function setBusy(val) {
+    isBusy = !!val;
+    document.querySelectorAll('button[data-action="prod-dec"], button[data-action="prod-inc"]').forEach((btn) => {
+      btn.disabled = isBusy;
+    });
+  }
+
+  function openDeductConfirm(productName) {
+    if (isBusy) return;
+    const targetLots = serverLots
+      .filter((l) => l.name === productName && l.qty > 0)
+      .sort((a, b) => String(a.expiryDate || '9999-99-99').localeCompare(String(b.expiryDate || '9999-99-99')));
+
+    if (!targetLots.length) {
+      showToast('사용 처리할 보유 재고가 없어요.', { isError: true });
+      return;
+    }
+
+    const fefoLot = targetLots[0];
+    const totalQty = targetLots.reduce((sum, l) => sum + (l.qty || 0), 0);
+    const unit = fefoLot.unit || '개';
+    const heldSerial = (fefoLot.serials || []).find((s) => s.status === '보유');
+    const snText = heldSerial && heldSerial.serial && heldSerial.serial !== '미입력'
+      ? ` · SN ${heldSerial.serial}`
+      : '';
+
+    pendingDeductProduct = productName;
+    document.getElementById('deductConfirmProductName').textContent = productName;
+    document.getElementById('deductConfirmLotInfo').textContent =
+      `차감 로트(FEFO): Lot ${fefoLot.lot || '-'} · ${fefoLot.expiryDate || '기한 미입력'}${snText}`;
+    document.getElementById('deductConfirmQtyInfo').textContent =
+      `현재 재고 ${totalQty}${unit} → ${Math.max(0, totalQty - 1)}${unit}`;
+
+    document.getElementById('deductConfirmModal').classList.remove('hidden');
+    refreshIcons();
+  }
+
   async function runDeduct(productName) {
     if (isBusy) return;
-    isBusy = true;
+    setBusy(true);
     try {
       const res = await Store.deductFefoUnit(productName);
       showToast(`${productName} 1개 사용 처리 (Lot ${res.undoToken.lot})`, { undoToken: res.undoToken });
     } catch (err) {
       showToast(err.message || '차감 실패', { isError: true });
     } finally {
-      isBusy = false;
+      setBusy(false);
     }
   }
 
   async function runAddToLot(lotObj) {
     if (isBusy) return;
-    isBusy = true;
+    setBusy(true);
     try {
       const res = await Store.addUnitToLot(lotObj, '미입력');
       showToast(`${lotObj.name} 1개 입고 (Lot ${res.undoToken.lot})`, { undoToken: res.undoToken });
     } catch (err) {
       showToast(err.message || '입고 실패', { isError: true });
     } finally {
-      isBusy = false;
+      setBusy(false);
     }
   }
 
   async function runUndo(token) {
     if (isBusy) return;
-    isBusy = true;
+    setBusy(true);
     try {
       await Store.undoAction(token);
       showToast('방금 변경을 원래대로 되돌렸어요');
     } catch (err) {
       showToast('되돌리기 실패: ' + (err.message || err), { isError: true });
     } finally {
-      isBusy = false;
+      setBusy(false);
     }
   }
 
   function handleProductPlus(productName) {
+    if (isBusy) return;
     const lots = serverLots
       .filter((l) => l.name === productName)
       .sort((a, b) => computeDDay(a.expiryDate) - computeDDay(b.expiryDate));
@@ -615,7 +654,7 @@
     document.getElementById('lotPickerModal').classList.remove('hidden');
   }
 
-  // ===== 통합 입고 모달 (바코드 스캔 / 사진 AI / 텍스트 / 직접입력) =====
+  // ===== 통합 입고 모달 (사진 AI / 바코드 스캔 / 텍스트 / 직접입력) =====
   function switchIntakeTab(tab) {
     if (tab !== 'scan' && Scanner.isActive()) {
       stopCameraScanner();
@@ -628,7 +667,7 @@
       btn.style.boxShadow = active ? '0 1px 4px rgba(25,31,40,0.08)' : 'none';
     });
 
-    ['scan', 'photo', 'text', 'manual'].forEach(t => {
+    ['photo', 'scan', 'text', 'manual'].forEach(t => {
       const panel = t === 'manual' ? document.getElementById('addLotForm') : document.getElementById(`intakePanel-${t}`);
       panel.classList.toggle('hidden', t !== tab);
     });
@@ -642,7 +681,7 @@
 
   function openIntakeModal(initialTab, prefillProductName) {
     document.getElementById('intakeModal').classList.remove('hidden');
-    switchIntakeTab(initialTab || 'scan');
+    switchIntakeTab(initialTab || 'photo');
     if (prefillProductName) {
       document.getElementById('fName').value = prefillProductName;
       autofillManualFormByProductName(prefillProductName);
@@ -879,12 +918,20 @@
       viewMode = 'summary';
       renderAll();
     });
-    document.getElementById('btnOpenIntake').addEventListener('click', () => openIntakeModal('scan'));
+    document.getElementById('btnOpenIntake').addEventListener('click', () => openIntakeModal('photo'));
     document.getElementById('btnOpenSettings').addEventListener('click', openSettingsModal);
     document.getElementById('btnBannerSetupFirebase').addEventListener('click', openSettingsModal);
     document.getElementById('btnLockNow').addEventListener('click', () => {
       DB.clearPinUnlock();
       checkPinGate();
+    });
+
+    // 1개 사용(차감) 실수 방지 확인 모달 버튼
+    document.getElementById('btnConfirmDeduct').addEventListener('click', () => {
+      const target = pendingDeductProduct;
+      pendingDeductProduct = '';
+      closeModal('deductConfirmModal');
+      if (target) runDeduct(target);
     });
 
     // 검색 / 뷰 / 임박기준
@@ -913,7 +960,7 @@
     });
 
     // Empty state actions
-    document.getElementById('btnEmptyAdd').addEventListener('click', () => openIntakeModal('manual'));
+    document.getElementById('btnEmptyAdd').addEventListener('click', () => openIntakeModal('photo'));
     document.getElementById('btnEmptySeedImport').addEventListener('click', async () => {
       try {
         const res = await Store.importSeedData();
@@ -937,7 +984,7 @@
       if (!btn) return;
       const { action, product, lotId, orderId } = btn.dataset;
 
-      if (action === 'prod-dec') runDeduct(product);
+      if (action === 'prod-dec') openDeductConfirm(product);
       else if (action === 'prod-inc') handleProductPlus(product);
       else if (action === 'lot-inc') {
         const f = serverLots.find((l) => l.id === lotId);
@@ -1117,7 +1164,8 @@
     const onPhotoPicked = (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
-      selectedPhotoFiles = [...selectedPhotoFiles, ...files].slice(0, 6);
+      const maxPhotos = (Vision && Vision.MAX_PHOTOS) || 8;
+      selectedPhotoFiles = [...selectedPhotoFiles, ...files].slice(0, maxPhotos);
       renderPhotoThumbs();
       e.target.value = '';
     };
@@ -1134,7 +1182,7 @@
       const btn = document.getElementById('btnRunAiVision');
       const label = document.getElementById('btnRunAiVisionLabel');
       btn.disabled = true;
-      label.textContent = 'AI가 박스 라벨을 판독하고 있어요...';
+      label.textContent = 'AI가 사진·거래명세서를 판독하고 있어요...';
       try {
         const items = await Vision.analyzePhotos(selectedPhotoFiles, serverLots);
         if (!items.length) {
@@ -1152,7 +1200,7 @@
         }
       } finally {
         btn.disabled = selectedPhotoFiles.length === 0;
-        label.textContent = '사진 AI 판독 시작';
+        label.textContent = '사진·명세서 AI 판독 시작';
       }
     });
     document.getElementById('btnCommitAiPreview').addEventListener('click', () => commitIntakeItems('ai', '사진AI인식'));
