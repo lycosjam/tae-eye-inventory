@@ -3,7 +3,7 @@
  * - 앱 셸 정적 자산 캐시 (Network-First: GitHub Pages 업데이트 즉시 반영 + 오프라인 폴백)
  * - Firestore / Gemini AI / 외부 API 요청은 간섭 없이 통과
  */
-const CACHE_NAME = 'tae-eye-inv-v2.1-pwa2';
+const CACHE_NAME = 'tae-eye-inv-v2.2-pwa1';
 
 const APP_SHELL = [
   './',
