@@ -78,7 +78,7 @@
         </div>
         <div class="min-w-0 flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <h1 class="toss-title font-bold tracking-tight truncate" style="color:#191F28;">태안과 재고·유통기한 관리</h1>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0" style="background:#E8F3FF;color:#3182F6;">v2.0</span>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0" style="background:#E8F3FF;color:#3182F6;">v2.1</span>
           <span id="syncModeBadge" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums" style="background:#F2F4F6;color:#4E5968;">
             <span id="syncModeDot" class="w-1.5 h-1.5 rounded-full" style="background:#8B95A1;"></span>
             <span id="headerStatusLabel">연결 중...</span>
@@ -234,7 +234,7 @@
     <footer class="pt-2 pb-5 text-center text-[11px]" style="color:#8B95A1;">
       <span class="inline-flex items-center gap-1.5">
         <span id="footerDot" class="w-1.5 h-1.5 rounded-full" style="background:#00A854;"></span>
-        <span id="footerLabel">태안과 재고·유통기한 관리 v2.0 · GitHub Pages + Firestore</span>
+        <span id="footerLabel">태안과 재고·유통기한 관리 v2.1 · GitHub Pages + Firestore</span>
       </span>
     </footer>
   </main>
@@ -274,55 +274,7 @@
       <!-- Tab Panels Container -->
       <div class="px-6 pb-6 pt-2 overflow-y-auto flex-1 space-y-4">
 
-        <!-- TAB 1 (기본): 사진 AI 인식 (실물 물품 사진 + 거래명세서 통합 판독) -->
-        <div id="intakePanel-photo" class="space-y-3.5">
-          <!-- API 키 미설정 경고 -->
-          <div id="aiKeyMissingBox" class="hidden rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" style="background:#FFF3DC;">
-            <div class="text-[12px]" style="color:#8A5300;">
-              <p class="font-bold">Google AI Studio API 키가 아직 없어요</p>
-              <p class="mt-0.5">설정에서 API 키를 한 번만 저장하면 실물 사진과 거래명세서를 바로 판독해 드려요.</p>
-            </div>
-            <button type="button" id="btnGoSettingsForAi" class="toss-btn px-3 py-1.5 rounded-xl text-[12px] font-bold bg-white cursor-pointer shrink-0" style="color:#C97A00;">API 키 설정</button>
-          </div>
-
-          <div class="rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed" style="background:#E8F3FF;color:#1B64DA;">
-            <strong>실물 박스·라벨 사진</strong>과 <strong>거래명세서</strong>를 함께 올리면 품목명·수량·로트·유통기한·일련번호를 자동으로 교차 매칭해 드려요.
-          </div>
-
-          <div class="grid grid-cols-2 gap-2.5">
-            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
-              <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="hidden" />
-              <i data-lucide="camera" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
-              <div class="text-[13px] font-bold" style="color:#191F28;">카메라로 촬영</div>
-              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">실물 제품·거래명세서 찍기</div>
-            </label>
-            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
-              <input type="file" id="photoGalleryInput" accept="image/*" multiple class="hidden" />
-              <i data-lucide="images" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
-              <div class="text-[13px] font-bold" style="color:#191F28;">사진 여러 장 선택</div>
-              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">물품+명세서 최대 8장 분석</div>
-            </label>
-          </div>
-
-          <!-- 선택한 사진 썸네일 -->
-          <div id="photoThumbs" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
-
-          <button type="button" id="btnRunAiVision" disabled class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer inline-flex items-center justify-center gap-2">
-            <i data-lucide="sparkles" class="w-4 h-4"></i><span id="btnRunAiVisionLabel">사진·명세서 AI 판독 시작</span>
-          </button>
-
-          <!-- AI 판독 결과 편집 목록 -->
-          <div id="aiPreviewWrap" class="hidden space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-[12px] font-bold" style="color:#4E5968;">AI 판독 결과 (수정 후 등록 가능)</span>
-              <span id="aiPreviewCount" class="text-[12px] font-bold tabular-nums" style="color:#3182F6;">0건</span>
-            </div>
-            <div id="aiPreviewList" class="space-y-2.5"></div>
-            <button type="button" id="btnCommitAiPreview" class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">판독 결과 전체 입고 등록</button>
-          </div>
-        </div>
-
-        <!-- TAB 2: 바코드 스캔 (GS1 2D/1D 연속 스캔) -->
+        <!-- TAB 1: 바코드 스캔 (GS1 2D/1D 연속 스캔) -->
         <div id="intakePanel-scan" class="hidden space-y-3.5">
           <div class="rounded-2xl overflow-hidden bg-[#191F28] relative min-h-[210px] flex items-center justify-center">
             <div id="scannerViewport" class="w-full h-[230px] flex items-center justify-center">
@@ -359,6 +311,57 @@
           </div>
 
           <button type="button" id="btnCommitScanQueue" disabled class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">스캔 목록 전체 입고 등록</button>
+        </div>
+
+        <!-- TAB 1 (기본): 사진 AI 인식 (실물 물품 사진 + 거래명세서 통합 판독) -->
+        <div id="intakePanel-photo" class="space-y-3.5">
+          <!-- API 키 미설정 경고 -->
+          <div id="aiKeyMissingBox" class="hidden rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" style="background:#FFF3DC;">
+            <div class="text-[12px]" style="color:#8A5300;">
+              <p class="font-bold">Google AI Studio 무료 API 키가 아직 없어요</p>
+              <p class="mt-0.5">설정에서 API 키를 한 번만 저장하면 실물 사진과 거래명세서를 바로 판독해 드려요.</p>
+            </div>
+            <button type="button" id="btnGoSettingsForAi" class="toss-btn px-3 py-1.5 rounded-xl text-[12px] font-bold bg-white cursor-pointer shrink-0" style="color:#C97A00;">API 키 설정</button>
+          </div>
+
+          <div class="rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed" style="background:#E8F3FF;color:#1B64DA;">
+            <strong>실물 박스·라벨 사진</strong>과 <strong>거래명세서</strong>를 함께 올리면 품목명·수량·로트·유통기한·일련번호를 자동으로 교차 매칭해 드려요.
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
+              <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="hidden" />
+              <i data-lucide="camera" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
+              <div class="text-[13px] font-bold" style="color:#191F28;">카메라로 촬영</div>
+              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">실물 제품·거래명세서 찍기</div>
+            </label>
+            <label class="toss-btn rounded-2xl p-4 text-center cursor-pointer border-2 border-dashed border-[#D1D6DB] hover:border-[#3182F6] bg-[#F9FAFB]">
+              <input type="file" id="photoGalleryInput" accept="image/*" multiple class="hidden" />
+              <i data-lucide="images" class="w-6 h-6 mx-auto mb-1.5" style="color:#3182F6;"></i>
+              <div class="text-[13px] font-bold" style="color:#191F28;">사진 여러 장 선택</div>
+              <div class="text-[11px] mt-0.5" style="color:#8B95A1;">물품+명세서 최대 8장 분석</div>
+            </label>
+          </div>
+
+          <!-- 선택한 사진 썸네일 -->
+          <div id="photoThumbs" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
+
+          <button type="button" id="btnRunAiVision" disabled class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer inline-flex items-center justify-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4"></i><span id="btnRunAiVisionLabel">사진·명세서 AI 판독 시작</span>
+          </button>
+
+          <!-- AI 오류 고정 표시 박스 -->
+          <div id="aiErrorBox" class="hidden rounded-2xl p-3.5 text-[12px] leading-relaxed" style="background:#FFECEE;color:#D92D3A;"></div>
+
+          <!-- AI 판독 결과 편집 목록 -->
+          <div id="aiPreviewWrap" class="hidden space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[12px] font-bold" style="color:#4E5968;">AI 판독 결과 (수정 후 등록 가능)</span>
+              <span id="aiPreviewCount" class="text-[12px] font-bold tabular-nums" style="color:#3182F6;">0건</span>
+            </div>
+            <div id="aiPreviewList" class="space-y-2.5"></div>
+            <button type="button" id="btnCommitAiPreview" class="toss-btn toss-primary w-full py-3 rounded-2xl text-[14px] font-bold cursor-pointer">판독 결과 전체 입고 등록</button>
+          </div>
         </div>
 
         <!-- TAB 3: 텍스트 일괄 붙여넣기 -->
@@ -488,21 +491,21 @@
 
         <div class="h-px bg-[#F2F4F6]"></div>
 
-        <!-- 2. Google AI Studio API 키 -->
+        <!-- 2. Google AI Studio 무료 API 키 -->
         <section class="space-y-2.5">
           <div class="flex items-center justify-between">
-            <h3 class="text-[14px] font-bold" style="color:#191F28;">2. 사진·명세서 AI 인식 (Gemini v1 API)</h3>
+            <h3 class="text-[14px] font-bold" style="color:#191F28;">2. 사진·명세서 AI 인식 (Google AI Studio)</h3>
             <span class="px-2 py-0.5 rounded-full text-[11px] font-bold" style="background:#E8F8EE;color:#00A854;">이 기기만 보관</span>
           </div>
           <p class="text-[12px] leading-relaxed" style="color:#8B95A1;">
-            Google AI Studio API 키를 입력하면 실물 물품 사진과 거래명세서를 자동 판독해요. 키는 서버나 GitHub에 올라가지 않고 현재 브라우저에만 저장됩니다.
+            Google AI Studio 무료 API 키를 입력하면 실물 물품 사진과 거래명세서를 자동 판독해요. 키는 서버나 GitHub에 올라가지 않고 현재 브라우저에만 저장됩니다.
           </p>
           <input type="password" id="settingsGeminiKey" placeholder="AIzaSy... (Google AI Studio API 키)" class="toss-input px-3.5 py-2.5 text-[13px] font-mono" />
           <div class="flex items-center gap-2">
             <select id="settingsGeminiModel" class="toss-input px-3 py-2.5 text-[13px] flex-1">
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (균형 · 기본 추천)</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (초고속 · 저비용)</option>
-              <option value="gemini-4-neon">gemini-4-neon (복잡한 명세서 고정확도 · 유료)</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash (균형 · 기본 추천)</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (빠름 · 무료 한도 넉넉)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro (복잡한 명세서 고정확도)</option>
             </select>
             <button type="button" id="btnSaveGeminiKey" class="toss-btn toss-primary px-4 py-2.5 rounded-xl text-[13px] font-bold cursor-pointer shrink-0">저장</button>
           </div>
