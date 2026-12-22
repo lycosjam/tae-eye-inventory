@@ -180,25 +180,185 @@
   }
 
   /**
-   * 기존 카탈로그(lots)에서 표준코드 또는 품목명으로 메타데이터 자동 매칭
+   * 의료 소모품·의약품 품목명 유사도 비교용 정규화
+   * - 1mL / 1.0ml / 1cc -> 1cc 통일
+   * - 23GA / 23G -> 23g 통일
+   * - 영문/한글 흔한 소모품 동의어 통일 (syringe -> 주사기, needle -> 바늘, gauze -> 거즈 등)
+   */
+  function normalizeMedicalName(raw) {
+    let s = String(raw || '').toLowerCase().trim();
+    if (!s) return '';
+    // 숫자+단위 정규화 (1.0 ml -> 1cc, 1 ml -> 1cc)
+    s = s.replace(/(\d+)\.0+\s*(ml|cc)/g, '$1cc');
+    s = s.replace(/(\d+(?:\.\d+)?)\s*(ml|cc)/g, '$1cc');
+    s = s.replace(/(\d+)\s*(ga|gauge|g)\b/g, '$1g');
+    s = s.replace(/(\d+(?:\.\d+)?)\s*(mm|cm|mg|mcg|ug|%)/g, '$1$2');
+    // 동의어 정규화
+    const synonyms = [
+      [/prefilled\s*syringe|프리필드\s*시린지/g, '프리필드시린지'],
+      [/syringes?|시린지/g, '주사기'],
+      [/needles?|니들/g, '바늘'],
+      [/gauzes?/g, '거즈'],
+      [/alcohol\s*swabs?|알콜\s*솜|알코올\s*스왑|알콜스왑|알코올솜/g, '알코올솜'],
+      [/gloves?/g, '장갑'],
+      [/eylea/g, '아일리아'],
+      [/discovisc/g, '디스코비스크'],
+      [/eydenzelt/g, '아이덴젤트'],
+      [/lucenbs|lucentis/g, '루센비에스']
+    ];
+    synonyms.forEach(([re, rep]) => { s = s.replace(re, ' ' + rep + ' '); });
+    // 특수문자 공백 치환
+    s = s.replace(/[()\[\]{},._\-/+·|]/g, ' ');
+    // 일반 수식어(제조사/포장 잡음) 제거
+    const noise = /(일회용|멸균|무균|의료용|의료기기|disposable|sterile|medical|tuberculin|튜버쿨린|투버쿨린|luer|slip|lock|루어락|루어슬립|코비디엔|신창메디칼|신창|한국백신|성심메디칼|성심|정림의료기|정림|보인메디카|bd|terumo|nipro|kormed|메디칼|메디컬|주식회사)/g;
+    s = s.replace(noise, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * 핵심 규격 토큰 추출 (용량 cc, 게이지 g, 길이 mm/cm 등)
+   * 예: '1cc 주사기' -> ['1cc'], '3cc 주사기' -> ['3cc']
+   */
+  function extractSpecTokens(normStr) {
+    const matches = String(normStr || '').match(/\d+(?:\.\d+)?(?:cc|g|mm|cm|mg|mcg|ug|%)/g);
+    return matches ? Array.from(new Set(matches)) : [];
+  }
+
+  function tokenizeName(normStr) {
+    return String(normStr || '').split(/\s+/).filter(t => t.length >= 1);
+  }
+
+  function diceCoefficient(a, b) {
+    const sa = String(a || '').replace(/\s+/g, '');
+    const sb = String(b || '').replace(/\s+/g, '');
+    if (!sa || !sb) return 0;
+    if (sa === sb) return 1;
+    if (sa.length < 2 || sb.length < 2) return sa === sb ? 1 : 0;
+    const bigrams = new Map();
+    for (let i = 0; i < sa.length - 1; i++) {
+      const bg = sa.slice(i, i + 2);
+      bigrams.set(bg, (bigrams.get(bg) || 0) + 1);
+    }
+    let overlap = 0;
+    for (let i = 0; i < sb.length - 1; i++) {
+      const bg = sb.slice(i, i + 2);
+      const cnt = bigrams.get(bg) || 0;
+      if (cnt > 0) {
+        bigrams.set(bg, cnt - 1);
+        overlap++;
+      }
+    }
+    return (2 * overlap) / (sa.length - 1 + sb.length - 1);
+  }
+
+  function scoreProductSimilarity(incomingName, catalogName) {
+    const normIn = normalizeMedicalName(incomingName);
+    const normCat = normalizeMedicalName(catalogName);
+    if (!normIn || !normCat) return 0;
+    if (normIn === normCat) return 1.0;
+
+    // 핵심 규격(1cc vs 3cc, 23g vs 30g 등)이 서로 충돌하면 매칭 금지
+    const specIn = extractSpecTokens(normIn);
+    const specCat = extractSpecTokens(normCat);
+    if (specIn.length > 0 && specCat.length > 0) {
+      const sameUnitConflict = specCat.some(sc => {
+        const unitCat = sc.replace(/[\d.]+/, '');
+        const inSameUnit = specIn.filter(si => si.replace(/[\d.]+/, '') === unitCat);
+        return inSameUnit.length > 0 && !inSameUnit.includes(sc);
+      });
+      if (sameUnitConflict) return 0;
+    }
+
+    const tokIn = tokenizeName(normIn);
+    const tokCat = tokenizeName(normCat);
+    const setIn = new Set(tokIn);
+
+    // 기존 등록 품목명(예: "1cc", "주사기")의 토큰이 입고 품목명에 얼마나 포함되는지
+    let matchedCatTokens = 0;
+    tokCat.forEach(tc => {
+      if (setIn.has(tc) || normIn.includes(tc)) matchedCatTokens++;
+    });
+    const catCoverage = tokCat.length ? matchedCatTokens / tokCat.length : 0;
+
+    // 양방향 토큰 Jaccard
+    let inter = 0;
+    const unionSet = new Set([...tokIn, ...tokCat]);
+    tokCat.forEach(tc => { if (setIn.has(tc)) inter++; });
+    const jaccard = unionSet.size ? inter / unionSet.size : 0;
+
+    // 문자 2-gram 유사도
+    const dice = diceCoefficient(normIn, normCat);
+
+    let score = catCoverage * 0.55 + jaccard * 0.25 + dice * 0.20;
+    if (catCoverage === 1 && tokCat.length >= 2) {
+      score = Math.max(score, 0.88);
+    } else if (specIn.length > 0 && specCat.length > 0 && specCat.every(sc => specIn.includes(sc)) && catCoverage >= 0.5) {
+      score = Math.min(1, score + 0.12);
+    }
+    return score;
+  }
+
+  /**
+   * 기존 카탈로그(lots)에서 표준코드 또는 가장 비슷한 품목명으로 자동 매칭
+   * - 제조사가 달라도 규격·품목명이 일치하면 기존 등록 품목명으로 통일 (예: '1cc 주사기')
    */
   function matchCatalog(item, existingLots) {
     const lots = Array.isArray(existingLots) ? existingLots : [];
     const std = String(item.standardCode || '').trim();
-    const name = String(item.name || '').trim().toLowerCase();
+    const rawName = String(item.name || '').trim();
+    const rawDetected = String(item.detectedName || item.originalDetectedName || rawName).trim();
+    const nameLower = rawName.toLowerCase();
 
     let matched = null;
+    let matchReason = '';
+
+    // 1순위: 표준코드 정확 일치
     if (std) {
       matched = lots.find(l => l.standardCode && String(l.standardCode).trim() === std);
+      if (matched) matchReason = 'standardCode';
     }
-    if (!matched && name) {
-      matched = lots.find(l => l.name && l.name.toLowerCase() === name)
-        || lots.find(l => l.name && (l.name.toLowerCase().includes(name) || name.includes(l.name.toLowerCase().split(' ')[0])));
+
+    // 2순위: 품목명 정확 일치
+    if (!matched && nameLower) {
+      matched = lots.find(l => l.name && l.name.trim().toLowerCase() === nameLower);
+      if (matched) matchReason = 'exact';
+    }
+
+    // 3순위: 제조사 무관 유사도 기반 최적 매칭 (고유 품목별 최고 점수 탐색)
+    if (!matched && rawName) {
+      const uniqueLotsByName = [];
+      const seenNames = new Set();
+      lots.forEach(l => {
+        if (l.name && !seenNames.has(l.name)) {
+          seenNames.add(l.name);
+          uniqueLotsByName.push(l);
+        }
+      });
+
+      let bestLot = null;
+      let bestScore = 0;
+      uniqueLotsByName.forEach(l => {
+        const sc = Math.max(
+          scoreProductSimilarity(rawName, l.name),
+          rawDetected && rawDetected !== rawName ? scoreProductSimilarity(rawDetected, l.name) : 0
+        );
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestLot = l;
+        }
+      });
+
+      if (bestLot && bestScore >= 0.58) {
+        matched = bestLot;
+        matchReason = 'similar';
+      }
     }
 
     if (!matched) {
       return {
-        name: item.name || (std ? `미등록 품목 (${std})` : '미확인 품목'),
+        name: rawName || (std ? `미등록 품목 (${std})` : '미확인 품목'),
+        originalDetectedName: rawDetected || rawName || '',
+        matchedBy: '',
         ingredient: item.ingredient || '',
         manufacturer: item.manufacturer || '',
         standardCode: std,
@@ -213,11 +373,18 @@
       };
     }
 
+    // 제조사가 기존 로트와 다른 경우(예: 1cc 주사기 타사 제품 입고), 기존 제조사의 표준코드를 억지로 덮어쓰지 않음
+    const inMfg = String(item.manufacturer || '').trim();
+    const catMfg = String(matched.manufacturer || '').trim();
+    const isDifferentMfg = !!(inMfg && catMfg && !catMfg.includes('미확인') && !inMfg.toLowerCase().includes(catMfg.toLowerCase().split(' ')[0]) && !catMfg.toLowerCase().includes(inMfg.toLowerCase().split(' ')[0]));
+
     return {
       name: matched.name,
+      originalDetectedName: rawDetected || rawName || matched.name,
+      matchedBy: matchReason,
       ingredient: item.ingredient || matched.ingredient || '',
-      manufacturer: item.manufacturer || matched.manufacturer || '',
-      standardCode: std || matched.standardCode || '',
+      manufacturer: inMfg || matched.manufacturer || '',
+      standardCode: std || (isDifferentMfg ? '' : (matched.standardCode || '')),
       category: item.category || matched.category || '주사제',
       lot: item.lot || '',
       expiryDate: item.expiryDate || '',
@@ -412,6 +579,8 @@
     parseGS1,
     parseGs1Date,
     normalizeDateString,
+    normalizeMedicalName,
+    scoreProductSimilarity,
     matchCatalog,
     groupIntakeItems,
     parseBulkText

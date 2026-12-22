@@ -224,7 +224,7 @@
       statusLabel.textContent = `실시간 동기화 · ${snap.updatedAt.slice(11)}`;
       banner.classList.add('hidden');
       footerDot.style.background = '#00A854';
-      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.2 · Firestore 실시간 동기화 (${snap.clinicId})`;
+      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.3 · Firestore 실시간 동기화 (${snap.clinicId})`;
     } else {
       dot.style.background = '#C97A00';
       badge.style.background = '#FFF3DC';
@@ -232,7 +232,7 @@
       statusLabel.textContent = '로컬 모드';
       banner.classList.remove('hidden');
       footerDot.style.background = '#C97A00';
-      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.2 · 로컬 모드 (설정에서 Firebase 연결 가능)';
+      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.3 · 로컬 모드 (설정에서 Firebase 연결 가능)';
     }
 
     document.getElementById('loadingState').classList.add('hidden');
@@ -761,7 +761,9 @@
       return;
     }
 
-    el.innerHTML = items.map((it, idx) => `
+    el.innerHTML = items.map((it, idx) => {
+      const showMatchedNote = !!(it.originalDetectedName && it.originalDetectedName.trim() && it.originalDetectedName.trim() !== String(it.name || '').trim());
+      return `
       <div class="rounded-2xl p-3.5 space-y-2 border border-[#E5E8EB]" style="background:#F9FAFB;" data-preview-mode="${modeKey}" data-preview-idx="${idx}">
         <div class="flex items-center justify-between gap-2">
           <input type="text" data-field="name" list="productNameDatalist" value="${escapeHtml(it.name)}" placeholder="품목명 *" class="bg-white px-3 py-1.5 rounded-xl text-[13px] font-bold flex-1 border border-[#E5E8EB] focus:outline-none focus:border-[#3182F6]" />
@@ -769,6 +771,12 @@
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
         </div>
+        ${showMatchedNote ? `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11px]" style="background:#E8F3FF;color:#1B64DA;">
+            <span class="truncate"><strong>기존 품목 자동 매칭</strong> · 인식명: ${escapeHtml(it.originalDetectedName)}</span>
+            <button type="button" data-use-original="${modeKey}:${idx}" class="shrink-0 font-bold underline cursor-pointer">원본명 사용</button>
+          </div>
+        ` : ''}
         <div class="grid grid-cols-3 gap-1.5">
           <div>
             <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">로트(Lot)</label>
@@ -776,15 +784,16 @@
           </div>
           <div>
             <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">사용기한(EXP) *</label>
-            <input type="date" data-field="expiryDate" value="${escapeHtml(it.expiryDate || '')}" class="w-full bg-white px-2 py-1.5 rounded-xl text-[12px] border border-[#E5E8EB] tabular-nums" />
+            <input type="date" data-field="expiryDate" value="${escapeHtml(it.expiryDate || '')}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] border border-[#E5E8EB] tabular-nums" />
           </div>
           <div>
             <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">수량 *</label>
             <input type="number" min="1" data-field="qty" value="${Math.max(1, parseInt(it.qty, 10) || 1)}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] font-bold border border-[#E5E8EB] tabular-nums" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-1.5">
-          <input type="text" data-field="standardCode" value="${escapeHtml(it.standardCode || '')}" placeholder="표준코드 (0880...)" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB] tabular-nums" />
+        <div class="grid grid-cols-3 gap-1.5">
+          <input type="text" data-field="manufacturer" value="${escapeHtml(it.manufacturer || '')}" placeholder="제조사" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB]" />
+          <input type="text" data-field="standardCode" value="${escapeHtml(it.standardCode || '')}" placeholder="표준코드" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB] tabular-nums" />
           <input type="text" data-field="location" value="${escapeHtml(it.location || '냉장고')}" placeholder="보관위치" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB]" />
         </div>
         ${(it.serials && it.serials.length) ? `
@@ -794,7 +803,8 @@
           </div>
         ` : ''}
       </div>
-    `).join('');
+    `;
+    }).join('');
     refreshIcons();
   }
 
@@ -1200,13 +1210,17 @@
       btn.disabled = true;
       label.textContent = 'AI가 사진·거래명세서를 판독하고 있어요...';
       try {
-        const items = await Vision.analyzePhotos(selectedPhotoFiles, serverLots);
+        const items = await Vision.analyzePhotos(selectedPhotoFiles, serverLots, (statusMsg) => {
+          if (statusMsg) label.textContent = statusMsg;
+        });
         if (!items.length) {
           setAiError('사진에서 제품 정보를 찾지 못했어요. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
           showToast('사진에서 제품 정보를 찾지 못했어요.', { isError: true });
         } else {
           setPreviewArray('ai', items);
-          showToast(`${items.length}개 로트 정보를 추출했어요! 확인 후 등록해 주세요.`);
+          const meta = items._meta || {};
+          const viaNote = meta.fallbackUsed ? ` (${meta.usedModel} 우회 완료)` : '';
+          showToast(`${items.length}개 로트 정보를 추출했어요${viaNote}! 확인 후 등록해 주세요.`);
         }
       } catch (err) {
         if (err.message === 'NO_API_KEY') {
@@ -1256,6 +1270,17 @@
       arr[idx][field] = field === 'qty' ? Math.max(1, parseInt(e.target.value, 10) || 1) : e.target.value;
     };
     const onPreviewClick = (e) => {
+      const origBtn = e.target.closest('button[data-use-original]');
+      if (origBtn) {
+        const [modeKey, idxStr] = origBtn.dataset.useOriginal.split(':');
+        const arr = [...getPreviewArray(modeKey)];
+        const idx = Number(idxStr);
+        if (arr[idx] && arr[idx].originalDetectedName) {
+          arr[idx] = { ...arr[idx], name: arr[idx].originalDetectedName, matchedBy: '' };
+          setPreviewArray(modeKey, arr);
+        }
+        return;
+      }
       const btn = e.target.closest('button[data-remove-preview]');
       if (!btn) return;
       const [modeKey, idxStr] = btn.dataset.removePreview.split(':');
