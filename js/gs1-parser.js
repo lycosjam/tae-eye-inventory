@@ -354,22 +354,31 @@
       }
     }
 
+    const serialArr = Array.isArray(item.serials) ? item.serials : (item.serial ? [item.serial] : []);
+    const parsedQty = parseInt(item.qty, 10);
+    const resolvedQty = !isNaN(parsedQty) ? Math.max(0, parsedQty) : (serialArr.length ? serialArr.length : 1);
+    const photoIdx = typeof item.photoIndex === 'number' ? item.photoIndex : -1;
+
     if (!matched) {
       return {
         name: rawName || (std ? `미등록 품목 (${std})` : '미확인 품목'),
         originalDetectedName: rawDetected || rawName || '',
         matchedBy: '',
+        isNewProduct: true,
         ingredient: item.ingredient || '',
         manufacturer: item.manufacturer || '',
         standardCode: std,
-        category: item.category || '주사제',
+        category: item.category || '소모품',
         lot: item.lot || '',
         expiryDate: item.expiryDate || '',
-        qty: Math.max(1, parseInt(item.qty, 10) || (Array.isArray(item.serials) && item.serials.length ? item.serials.length : 1)),
+        qty: resolvedQty,
         unit: item.unit || '개',
-        location: item.location || '냉장고',
+        safetyStock: Math.max(0, parseInt(item.safetyStock, 10) || 0),
+        location: item.location || '처치실',
+        thumbnail: item.thumbnail || '',
+        photoIndex: photoIdx,
         note: item.note || '',
-        serials: Array.isArray(item.serials) ? item.serials : (item.serial ? [item.serial] : [])
+        serials: serialArr
       };
     }
 
@@ -382,17 +391,21 @@
       name: matched.name,
       originalDetectedName: rawDetected || rawName || matched.name,
       matchedBy: matchReason,
+      isNewProduct: false,
       ingredient: item.ingredient || matched.ingredient || '',
       manufacturer: inMfg || matched.manufacturer || '',
       standardCode: std || (isDifferentMfg ? '' : (matched.standardCode || '')),
       category: item.category || matched.category || '주사제',
       lot: item.lot || '',
       expiryDate: item.expiryDate || '',
-      qty: Math.max(1, parseInt(item.qty, 10) || (Array.isArray(item.serials) && item.serials.length ? item.serials.length : 1)),
+      qty: resolvedQty,
       unit: item.unit || matched.unit || '개',
+      safetyStock: matched.safetyStock || Math.max(0, parseInt(item.safetyStock, 10) || 0),
       location: item.location || matched.location || '냉장고',
+      thumbnail: item.thumbnail || matched.thumbnail || '',
+      photoIndex: photoIdx,
       note: item.note || '',
-      serials: Array.isArray(item.serials) ? item.serials : (item.serial ? [item.serial] : [])
+      serials: serialArr
     };
   }
 
@@ -403,11 +416,13 @@
     const map = new Map();
     items.forEach(it => {
       const key = `${it.name}||${it.lot || ''}||${it.expiryDate || ''}`;
+      const pQty = parseInt(it.qty, 10);
+      const safeQty = !isNaN(pQty) ? Math.max(0, pQty) : 1;
       if (!map.has(key)) {
         map.set(key, {
           ...it,
           serials: Array.isArray(it.serials) ? [...it.serials] : [],
-          qty: Math.max(1, parseInt(it.qty, 10) || 1)
+          qty: safeQty
         });
       } else {
         const prev = map.get(key);
@@ -418,12 +433,14 @@
               prev.serials.push(sn);
             }
           });
-          prev.qty = Math.max(prev.qty + (parseInt(it.qty, 10) || addSerials.length), prev.serials.length);
+          prev.qty = Math.max(prev.qty + (safeQty || addSerials.length), prev.serials.length);
         } else {
-          prev.qty += Math.max(1, parseInt(it.qty, 10) || 1);
+          prev.qty += safeQty;
         }
         if (!prev.standardCode && it.standardCode) prev.standardCode = it.standardCode;
         if (!prev.manufacturer && it.manufacturer) prev.manufacturer = it.manufacturer;
+        if (!prev.thumbnail && it.thumbnail) prev.thumbnail = it.thumbnail;
+        if (prev.photoIndex < 0 && typeof it.photoIndex === 'number' && it.photoIndex >= 0) prev.photoIndex = it.photoIndex;
       }
     });
     return Array.from(map.values());

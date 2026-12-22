@@ -30,6 +30,8 @@
   let textPreviewItems = [];
   let lotPickerCurrentProduct = '';
   let pendingDeductProduct = '';
+  let aiThumbPool = [];
+  let manualPhotoThumb = '';
 
   // PIN 입력 상태
   let pinBuffer = '';
@@ -48,13 +50,14 @@
   }
 
   function formatDDayLabel(dDay) {
-    if (dDay >= 9000) return '기한 미입력';
+    if (dDay >= 9000) return '기한 없음';
     if (dDay < 0) return `D+${Math.abs(dDay)} 만료`;
     if (dDay === 0) return '오늘 만료';
     return `D-${dDay}`;
   }
 
   function getDDayPillStyle(dDay) {
+    if (dDay >= 9000) return 'background:#F2F4F6;color:#6B7684;';
     if (dDay < 0) return 'background:#FFECEE;color:#F04452;';
     if (dDay <= alertThreshold) return 'background:#FFF3DC;color:#C97A00;';
     if (dDay <= 90) return 'background:#E8F3FF;color:#3182F6;';
@@ -224,7 +227,7 @@
       statusLabel.textContent = `실시간 동기화 · ${snap.updatedAt.slice(11)}`;
       banner.classList.add('hidden');
       footerDot.style.background = '#00A854';
-      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.3 · Firestore 실시간 동기화 (${snap.clinicId})`;
+      footerLabel.textContent = `태안과 재고·유통기한 관리 v2.4 · Firestore 실시간 동기화 (${snap.clinicId})`;
     } else {
       dot.style.background = '#C97A00';
       badge.style.background = '#FFF3DC';
@@ -232,7 +235,7 @@
       statusLabel.textContent = '로컬 모드';
       banner.classList.remove('hidden');
       footerDot.style.background = '#C97A00';
-      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.3 · 로컬 모드 (설정에서 Firebase 연결 가능)';
+      footerLabel.textContent = '태안과 재고·유통기한 관리 v2.4 · 로컬 모드 (설정에서 Firebase 연결 가능)';
     }
 
     document.getElementById('loadingState').classList.add('hidden');
@@ -249,11 +252,12 @@
       const dDay = computeDDay(lot.expiryDate);
       const enriched = { ...lot, dDay };
       if (!map.has(lot.name)) {
-        map.set(lot.name, { name: lot.name, category: lot.category || '기타', unit: lot.unit || '개', safety: 0, lots: [] });
+        map.set(lot.name, { name: lot.name, category: lot.category || '기타', unit: lot.unit || '개', safety: 0, thumbnail: '', lots: [] });
       }
       const g = map.get(lot.name);
       g.lots.push(enriched);
       if ((lot.safetyStock || 0) > g.safety) g.safety = lot.safetyStock;
+      if (!g.thumbnail && lot.thumbnail) g.thumbnail = lot.thumbnail;
     });
 
     const groups = Array.from(map.values()).map((g) => {
@@ -298,7 +302,7 @@
     const allGroups = getProductGroups();
     const totalUnits = allGroups.reduce((s, g) => s + g.totalQty, 0);
     const orderNeedCount = allGroups.filter((g) => g.orderStatus === 'need').length;
-    const soonest = allGroups.find((g) => g.totalQty > 0) || allGroups[0];
+    const soonest = allGroups.find((g) => g.totalQty > 0 && g.soonestDDay < 9000) || allGroups.find((g) => g.soonestDDay < 9000);
 
     document.getElementById('statProducts').textContent = `${allGroups.length}종`;
     document.getElementById('statUnits').textContent = `${totalUnits.toLocaleString('ko-KR')}개`;
@@ -435,17 +439,36 @@
       return `
         <article class="toss-card overflow-hidden">
           <div class="toss-card-pad flex flex-col gap-3.5">
-            <div class="space-y-1.5 min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" style="background:#F2F4F6;color:#4E5968;">${escapeHtml(g.category)}</span>
-                ${lotBadge}
-                ${renderOrderBadge(g)}
-              </div>
-              <h2 class="text-[17px] font-bold tracking-tight truncate" style="color:#191F28;" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h2>
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[12px]" style="color:#8B95A1;">최임박</span>
-                <span class="text-[13px] font-semibold tabular-nums" style="color:#4E5968;">${escapeHtml(g.soonestExpiry || '-')}</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="${getDDayPillStyle(g.soonestDDay)}">${formatDDayLabel(g.soonestDDay)}</span>
+            <div class="flex items-start gap-3 min-w-0">
+              <button
+                type="button"
+                data-action="open-photo"
+                data-product="${escapeHtml(g.name)}"
+                class="toss-btn shrink-0 w-[52px] h-[52px] rounded-2xl overflow-hidden flex items-center justify-center cursor-pointer border border-black/[0.05]"
+                style="background:#F2F4F6;color:#8B95A1;"
+                title="${g.thumbnail ? '대표 사진 크게 보기·변경' : '대표 사진 등록'}"
+              >
+                ${g.thumbnail
+                  ? `<img src="${escapeHtml(g.thumbnail)}" alt="${escapeHtml(g.name)}" class="w-full h-full object-cover" loading="lazy" />`
+                  : `<i data-lucide="camera" class="w-5 h-5 opacity-60"></i>`
+                }
+              </button>
+              <div class="space-y-1.5 min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" style="background:#F2F4F6;color:#4E5968;">${escapeHtml(g.category)}</span>
+                  ${lotBadge}
+                  ${renderOrderBadge(g)}
+                </div>
+                <h2 class="text-[17px] font-bold tracking-tight truncate" style="color:#191F28;" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h2>
+                <div class="flex items-center gap-2 flex-wrap">
+                  ${g.soonestExpiry
+                    ? `<span class="text-[12px]" style="color:#8B95A1;">최임박</span>
+                       <span class="text-[13px] font-semibold tabular-nums" style="color:#4E5968;">${escapeHtml(g.soonestExpiry)}</span>
+                       <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="${getDDayPillStyle(g.soonestDDay)}">${formatDDayLabel(g.soonestDDay)}</span>`
+                    : `<span class="text-[12px]" style="color:#8B95A1;">유통기한</span>
+                       <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold" style="background:#F2F4F6;color:#6B7684;">기한 없음</span>`
+                  }
+                </div>
               </div>
             </div>
 
@@ -743,7 +766,7 @@
    */
   function renderEditablePreviewList(containerId, items, modeKey) {
     const el = document.getElementById(containerId);
-    const totalUnits = items.reduce((s, it) => s + Math.max(1, parseInt(it.qty, 10) || 1), 0);
+    const totalUnits = items.reduce((s, it) => { const q = parseInt(it.qty, 10); return s + (isNaN(q) ? 1 : Math.max(0, q)); }, 0);
 
     if (modeKey === 'scan') {
       document.getElementById('scanQueueCount').textContent = String(totalUnits);
@@ -762,40 +785,102 @@
     }
 
     el.innerHTML = items.map((it, idx) => {
-      const showMatchedNote = !!(it.originalDetectedName && it.originalDetectedName.trim() && it.originalDetectedName.trim() !== String(it.name || '').trim());
+      const cleanName = String(it.name || '').trim();
+      const existsInDb = !!serverLots.some(l => l.name === cleanName);
+      const isNew = !existsInDb;
+      const showMatchedNote = !isNew && !!(it.originalDetectedName && it.originalDetectedName.trim() && it.originalDetectedName.trim() !== cleanName);
+      const parsedQty = parseInt(it.qty, 10);
+      const displayQty = isNaN(parsedQty) ? 1 : Math.max(0, parsedQty);
+      const catVal = it.category || (isNew ? '소모품' : '주사제');
+      const hasThumbPool = modeKey === 'ai' && aiThumbPool.length > 1;
+
       return `
-      <div class="rounded-2xl p-3.5 space-y-2 border border-[#E5E8EB]" style="background:#F9FAFB;" data-preview-mode="${modeKey}" data-preview-idx="${idx}">
+      <div class="rounded-2xl p-3.5 space-y-2.5 border border-[#E5E8EB]" style="background:#F9FAFB;" data-preview-mode="${modeKey}" data-preview-idx="${idx}">
         <div class="flex items-center justify-between gap-2">
-          <input type="text" data-field="name" list="productNameDatalist" value="${escapeHtml(it.name)}" placeholder="품목명 *" class="bg-white px-3 py-1.5 rounded-xl text-[13px] font-bold flex-1 border border-[#E5E8EB] focus:outline-none focus:border-[#3182F6]" />
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${isNew
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold" style="background:#E8F8EE;color:#00A854;">신규 품목</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold" style="background:#E8F3FF;color:#3182F6;">기존 품목</span>`
+            }
+            ${displayQty === 0
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold" style="background:#FFF3DC;color:#C97A00;">수량 0 · 사전등록</span>`
+              : ''
+            }
+          </div>
           <button type="button" data-remove-preview="${modeKey}:${idx}" class="p-1.5 rounded-lg hover:bg-[#FFECEE] cursor-pointer" style="color:#F04452;" title="삭제">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
         </div>
+
+        <div class="flex items-center gap-2.5">
+          ${it.thumbnail ? `
+            <div class="relative shrink-0 w-12 h-12 rounded-xl overflow-hidden border border-[#E5E8EB] bg-white">
+              <img src="${escapeHtml(it.thumbnail)}" alt="대표 사진" class="w-full h-full object-cover" />
+              <button type="button" data-clear-thumb="${modeKey}:${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/65 text-white text-[10px] flex items-center justify-center cursor-pointer" title="대표 사진 제외">×</button>
+            </div>
+          ` : ''}
+          <div class="flex-1 min-w-0 space-y-1">
+            <input type="text" data-field="name" list="productNameDatalist" value="${escapeHtml(it.name)}" placeholder="품목명 *" class="w-full bg-white px-3 py-1.5 rounded-xl text-[13px] font-bold border border-[#E5E8EB] focus:outline-none focus:border-[#3182F6]" />
+            ${(modeKey === 'ai' && (it.thumbnail || aiThumbPool.length > 0)) ? `
+              <div class="flex items-center gap-2 text-[11px]" style="color:#8B95A1;">
+                <span>${it.thumbnail ? '대표 썸네일 저장됨' : '대표 썸네일 없음'}</span>
+                ${(hasThumbPool || (!it.thumbnail && aiThumbPool.length > 0)) ? `
+                  <button type="button" data-cycle-thumb="${modeKey}:${idx}" class="font-bold cursor-pointer" style="color:#3182F6;">${it.thumbnail ? '다른 사진 선택' : '사진 연결'}</button>
+                ` : ''}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
         ${showMatchedNote ? `
           <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11px]" style="background:#E8F3FF;color:#1B64DA;">
             <span class="truncate"><strong>기존 품목 자동 매칭</strong> · 인식명: ${escapeHtml(it.originalDetectedName)}</span>
-            <button type="button" data-use-original="${modeKey}:${idx}" class="shrink-0 font-bold underline cursor-pointer">원본명 사용</button>
+            <button type="button" data-use-original="${modeKey}:${idx}" class="shrink-0 font-bold underline cursor-pointer">신규로 등록</button>
           </div>
         ` : ''}
+
         <div class="grid grid-cols-3 gap-1.5">
           <div>
             <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">로트(Lot)</label>
-            <input type="text" data-field="lot" value="${escapeHtml(it.lot || '')}" placeholder="LOT" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] border border-[#E5E8EB] tabular-nums" />
+            <input type="text" data-field="lot" value="${escapeHtml(it.lot || '')}" placeholder="선택" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] border border-[#E5E8EB] tabular-nums" />
           </div>
           <div>
-            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">사용기한(EXP) *</label>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">사용기한 (선택)</label>
             <input type="date" data-field="expiryDate" value="${escapeHtml(it.expiryDate || '')}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] border border-[#E5E8EB] tabular-nums" />
           </div>
           <div>
-            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">수량 *</label>
-            <input type="number" min="1" data-field="qty" value="${Math.max(1, parseInt(it.qty, 10) || 1)}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] font-bold border border-[#E5E8EB] tabular-nums" />
+            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">수량 (0=사전)</label>
+            <input type="number" min="0" data-field="qty" value="${displayQty}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[12px] font-bold border border-[#E5E8EB] tabular-nums" />
           </div>
         </div>
+
+        <div class="grid grid-cols-3 gap-1.5">
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">분류</label>
+            <select data-field="category" class="w-full bg-white px-2 py-1.5 rounded-xl text-[11px] font-semibold border border-[#E5E8EB]">
+              <option value="주사제" ${catVal === '주사제' ? 'selected' : ''}>주사제</option>
+              <option value="의약품" ${catVal === '의약품' ? 'selected' : ''}>의약품</option>
+              <option value="소모품" ${catVal === '소모품' ? 'selected' : ''}>소모품</option>
+              <option value="검사시약" ${catVal === '검사시약' ? 'selected' : ''}>검사시약</option>
+              <option value="기타" ${catVal === '기타' ? 'selected' : ''}>기타</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">단위</label>
+            <input type="text" data-field="unit" value="${escapeHtml(it.unit || '개')}" placeholder="개/박스" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB]" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color:#8B95A1;">안전재고</label>
+            <input type="number" min="0" data-field="safetyStock" value="${Math.max(0, parseInt(it.safetyStock, 10) || 0)}" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB] tabular-nums" />
+          </div>
+        </div>
+
         <div class="grid grid-cols-3 gap-1.5">
           <input type="text" data-field="manufacturer" value="${escapeHtml(it.manufacturer || '')}" placeholder="제조사" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB]" />
           <input type="text" data-field="standardCode" value="${escapeHtml(it.standardCode || '')}" placeholder="표준코드" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB] tabular-nums" />
           <input type="text" data-field="location" value="${escapeHtml(it.location || '냉장고')}" placeholder="보관위치" class="w-full bg-white px-2.5 py-1.5 rounded-xl text-[11px] border border-[#E5E8EB]" />
         </div>
+
         ${(it.serials && it.serials.length) ? `
           <div class="text-[11px] px-2.5 py-1.5 rounded-xl bg-white border border-[#E5E8EB]" style="color:#4E5968;">
             <span class="font-bold" style="color:#3182F6;">일련번호 ${it.serials.length}건:</span>
@@ -835,10 +920,6 @@
         showToast('품목명이 비어 있는 항목이 있어요.', { isError: true });
         return;
       }
-      if (!it.expiryDate) {
-        showToast(`"${it.name}"의 사용기한(EXP)을 입력해 주세요.`, { isError: true });
-        return;
-      }
     }
     try {
       const res = await Store.addLotsBatch(items, sourceTag);
@@ -846,10 +927,15 @@
       if (modeKey === 'text') document.getElementById('bulkTextInput').value = '';
       if (modeKey === 'photo' || modeKey === 'ai') {
         selectedPhotoFiles = [];
+        aiThumbPool = [];
         renderPhotoThumbs();
       }
       closeModal('intakeModal');
-      showToast(`총 ${res.totalAddedUnits}개 입고가 등록되었어요!`);
+      if (res.totalAddedUnits === 0) {
+        showToast(`품목 ${res.totalNewLots || items.length}건이 사전 등록되었어요!`);
+      } else {
+        showToast(`총 ${res.totalAddedUnits}개 입고가 등록되었어요!`);
+      }
     } catch (err) {
       showToast('등록 실패: ' + (err.message || err), { isError: true });
     }
@@ -898,6 +984,42 @@
     if (found.ingredient) document.getElementById('fIngredient').value = found.ingredient;
     if (found.location) document.getElementById('fLocation').value = found.location;
     if (found.unit) document.getElementById('fUnit').value = found.unit;
+    if (found.safetyStock !== undefined) document.getElementById('fSafety').value = found.safetyStock || 0;
+  }
+
+  function updateManualPhotoPreview() {
+    const wrap = document.getElementById('fPhotoPreviewWrap');
+    const img = document.getElementById('fPhotoPreviewImg');
+    if (manualPhotoThumb) {
+      img.src = manualPhotoThumb;
+      wrap.classList.remove('hidden');
+    } else {
+      img.src = '';
+      wrap.classList.add('hidden');
+    }
+  }
+
+  function openProductPhotoModal(productName) {
+    const g = getProductGroups().find(x => x.name === productName);
+    if (!g) return;
+    document.getElementById('productPhotoTargetName').value = g.name;
+    document.getElementById('productPhotoModalTitle').textContent = g.name;
+    const img = document.getElementById('productPhotoPreviewImg');
+    const empty = document.getElementById('productPhotoEmptyState');
+    const delBtn = document.getElementById('btnDeleteProductPhoto');
+    if (g.thumbnail) {
+      img.src = g.thumbnail;
+      img.classList.remove('hidden');
+      empty.classList.add('hidden');
+      delBtn.classList.remove('hidden');
+    } else {
+      img.src = '';
+      img.classList.add('hidden');
+      empty.classList.remove('hidden');
+      delBtn.classList.add('hidden');
+    }
+    document.getElementById('productPhotoModal').classList.remove('hidden');
+    refreshIcons();
   }
 
   // ===== 설정 모달 =====
@@ -1008,6 +1130,7 @@
       const { action, product, lotId, orderId } = btn.dataset;
 
       if (action === 'prod-dec') openDeductConfirm(product);
+      else if (action === 'open-photo') openProductPhotoModal(product);
       else if (action === 'prod-inc') handleProductPlus(product);
       else if (action === 'lot-inc') {
         const f = serverLots.find((l) => l.id === lotId);
@@ -1217,10 +1340,11 @@
           setAiError('사진에서 제품 정보를 찾지 못했어요. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
           showToast('사진에서 제품 정보를 찾지 못했어요.', { isError: true });
         } else {
+          aiThumbPool = Array.isArray(items._thumbnails) ? items._thumbnails : [];
           setPreviewArray('ai', items);
           const meta = items._meta || {};
           const viaNote = meta.fallbackUsed ? ` (${meta.usedModel} 우회 완료)` : '';
-          showToast(`${items.length}개 로트 정보를 추출했어요${viaNote}! 확인 후 등록해 주세요.`);
+          showToast(`${items.length}개 품목 정보를 추출했어요${viaNote}! 확인 후 등록해 주세요.`);
         }
       } catch (err) {
         if (err.message === 'NO_API_KEY') {
@@ -1257,7 +1381,7 @@
     });
     document.getElementById('btnCommitTextPreview').addEventListener('click', () => commitIntakeItems('text', '텍스트일괄'));
 
-    // 미리보기 카드 인라인 수정 & 삭제 위임
+    // 미리보기 카드 인라인 수정 & 썸네일 교체·삭제 위임
     const onPreviewChange = (e) => {
       const card = e.target.closest('[data-preview-mode]');
       if (!card) return;
@@ -1267,7 +1391,18 @@
       if (!field) return;
       const arr = getPreviewArray(modeKey);
       if (!arr[idx]) return;
-      arr[idx][field] = field === 'qty' ? Math.max(1, parseInt(e.target.value, 10) || 1) : e.target.value;
+      if (field === 'qty' || field === 'safetyStock') {
+        const parsed = parseInt(e.target.value, 10);
+        arr[idx][field] = isNaN(parsed) ? 0 : Math.max(0, parsed);
+      } else {
+        arr[idx][field] = e.target.value;
+      }
+      if (field === 'qty') {
+        const total = arr.reduce((s, it) => { const q = parseInt(it.qty, 10); return s + (isNaN(q) ? 1 : Math.max(0, q)); }, 0);
+        if (modeKey === 'scan') document.getElementById('scanQueueCount').textContent = String(total);
+        else if (modeKey === 'ai') document.getElementById('aiPreviewCount').textContent = `${arr.length}로트 · 총 ${total}개`;
+        else if (modeKey === 'text') document.getElementById('textPreviewCount').textContent = `${arr.length}로트 · 총 ${total}개`;
+      }
     };
     const onPreviewClick = (e) => {
       const origBtn = e.target.closest('button[data-use-original]');
@@ -1276,7 +1411,31 @@
         const arr = [...getPreviewArray(modeKey)];
         const idx = Number(idxStr);
         if (arr[idx] && arr[idx].originalDetectedName) {
-          arr[idx] = { ...arr[idx], name: arr[idx].originalDetectedName, matchedBy: '' };
+          arr[idx] = { ...arr[idx], name: arr[idx].originalDetectedName, matchedBy: '', isNewProduct: true };
+          setPreviewArray(modeKey, arr);
+        }
+        return;
+      }
+      const clearThumbBtn = e.target.closest('button[data-clear-thumb]');
+      if (clearThumbBtn) {
+        const [modeKey, idxStr] = clearThumbBtn.dataset.clearThumb.split(':');
+        const arr = [...getPreviewArray(modeKey)];
+        const idx = Number(idxStr);
+        if (arr[idx]) {
+          arr[idx] = { ...arr[idx], thumbnail: '', photoIndex: -1 };
+          setPreviewArray(modeKey, arr);
+        }
+        return;
+      }
+      const cycleThumbBtn = e.target.closest('button[data-cycle-thumb]');
+      if (cycleThumbBtn) {
+        const [modeKey, idxStr] = cycleThumbBtn.dataset.cycleThumb.split(':');
+        const arr = [...getPreviewArray(modeKey)];
+        const idx = Number(idxStr);
+        if (arr[idx] && aiThumbPool.length > 0) {
+          const curIdx = aiThumbPool.indexOf(arr[idx].thumbnail);
+          const nextIdx = (curIdx + 1) % aiThumbPool.length;
+          arr[idx] = { ...arr[idx], thumbnail: aiThumbPool[nextIdx], photoIndex: nextIdx };
           setPreviewArray(modeKey, arr);
         }
         return;
@@ -1291,44 +1450,96 @@
     ['scanQueueList', 'aiPreviewList', 'textPreviewList'].forEach(id => {
       const node = document.getElementById(id);
       node.addEventListener('input', onPreviewChange);
+      node.addEventListener('change', onPreviewChange);
       node.addEventListener('click', onPreviewClick);
     });
 
-    // Tab 4: 직접 입력 폼
+    // Tab 4: 직접 입력 폼 & 대표 사진 선택
     document.getElementById('fName').addEventListener('change', (e) => {
       autofillManualFormByProductName(e.target.value.trim());
+    });
+    document.getElementById('fPhoto').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        manualPhotoThumb = await Vision.createThumbnailDataUrl(file, 280, 0.72);
+        updateManualPhotoPreview();
+      } catch (err) {
+        showToast(err.message || '사진을 불러오지 못했어요', { isError: true });
+      }
+    });
+    document.getElementById('btnClearManualPhoto').addEventListener('click', () => {
+      manualPhotoThumb = '';
+      updateManualPhotoPreview();
     });
     document.getElementById('addLotForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const serialRaw = document.getElementById('fSerials').value.trim();
       const serials = serialRaw ? serialRaw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean) : [];
+      const parsedQty = parseInt(document.getElementById('fQty').value, 10);
       const payload = {
         name: document.getElementById('fName').value.trim(),
         category: document.getElementById('fCategory').value,
         expiryDate: document.getElementById('fExpiry').value,
-        qty: parseInt(document.getElementById('fQty').value, 10) || 1,
+        qty: isNaN(parsedQty) ? 1 : Math.max(0, parsedQty),
         unit: document.getElementById('fUnit').value.trim() || '개',
+        safetyStock: Math.max(0, parseInt(document.getElementById('fSafety').value, 10) || 0),
         lot: document.getElementById('fLot').value.trim(),
         standardCode: document.getElementById('fCode').value.trim(),
         manufacturer: document.getElementById('fMfg').value.trim(),
         ingredient: document.getElementById('fIngredient').value.trim(),
         location: document.getElementById('fLocation').value.trim(),
+        thumbnail: manualPhotoThumb,
         note: document.getElementById('fNote').value.trim(),
         serials
       };
       const btn = document.getElementById('addLotSubmitBtn');
       btn.disabled = true;
       try {
-        await Store.addLotsBatch([payload], '직접입력');
+        const res = await Store.addLotsBatch([payload], '직접입력');
         document.getElementById('addLotForm').reset();
         document.getElementById('fUnit').value = '개';
         document.getElementById('fLocation').value = '냉장고';
+        document.getElementById('fSafety').value = '0';
+        manualPhotoThumb = '';
+        updateManualPhotoPreview();
         closeModal('intakeModal');
-        showToast(`"${payload.name}" 로트를 등록했어요`);
+        showToast(res.totalAddedUnits === 0 ? `"${payload.name}" 품목을 사전 등록했어요` : `"${payload.name}" 로트를 등록했어요`);
       } catch (err) {
         showToast('등록 실패: ' + (err.message || err), { isError: true });
       } finally {
         btn.disabled = false;
+      }
+    });
+
+    // 제품 대표 사진 모달 (변경 · 삭제)
+    const onProductPhotoUpdate = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const targetName = document.getElementById('productPhotoTargetName').value;
+      if (!targetName) return;
+      try {
+        const thumbUrl = await Vision.createThumbnailDataUrl(file, 280, 0.72);
+        await Store.updateProductThumbnail(targetName, thumbUrl);
+        openProductPhotoModal(targetName);
+        showToast('제품 대표 사진을 저장했어요');
+      } catch (err) {
+        showToast(err.message || '대표 사진 저장 실패', { isError: true });
+      }
+    };
+    document.getElementById('productPhotoCameraInput').addEventListener('change', onProductPhotoUpdate);
+    document.getElementById('productPhotoGalleryInput').addEventListener('change', onProductPhotoUpdate);
+    document.getElementById('btnDeleteProductPhoto').addEventListener('click', async () => {
+      const targetName = document.getElementById('productPhotoTargetName').value;
+      if (!targetName) return;
+      try {
+        await Store.updateProductThumbnail(targetName, '');
+        closeModal('productPhotoModal');
+        showToast('대표 사진을 삭제했어요');
+      } catch (err) {
+        showToast('삭제 실패: ' + (err.message || err), { isError: true });
       }
     });
 
@@ -1416,7 +1627,7 @@
     document.querySelectorAll('[data-close-modal]').forEach((b) => {
       b.addEventListener('click', () => closeModal(b.dataset.closeModal));
     });
-    ['intakeModal', 'settingsModal', 'deductConfirmModal', 'lotPickerModal', 'safetyModal', 'orderCreateModal', 'orderReceiveModal'].forEach((id) => {
+    ['intakeModal', 'settingsModal', 'deductConfirmModal', 'lotPickerModal', 'safetyModal', 'orderCreateModal', 'orderReceiveModal', 'productPhotoModal'].forEach((id) => {
       const el = document.getElementById(id);
       el.addEventListener('click', (e) => {
         if (e.target === el) closeModal(id);

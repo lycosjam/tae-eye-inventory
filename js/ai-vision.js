@@ -52,6 +52,17 @@
     });
   }
 
+
+  /**
+   * Firestore 무료 요금제에 부담 없이 저장할 경량 대표 썸네일 생성 (최대 280px, JPEG ~10~15KB)
+   * 원본 비율을 보존해 확대 보기 시 라벨이 잘리지 않도록 함
+   */
+  function createThumbnailDataUrl(file, maxDim = 280, quality = 0.72) {
+    return compressImageToBase64(file, maxDim, quality).then(
+      ({ mimeType, data }) => `data:${mimeType};base64,${data}`
+    );
+  }
+
   function extractJsonText(raw) {
     const cleaned = String(raw || '')
       .replace(/^```json\s*/i, '')
@@ -154,6 +165,7 @@
 
     report(`사진 ${fileArr.length}장을 최적화하는 중...`);
     const imageParts = [];
+    const thumbDataUrls = [];
     for (const f of fileArr) {
       const compressed = await compressImageToBase64(f);
       imageParts.push({
@@ -162,6 +174,12 @@
           data: compressed.data
         }
       });
+      try {
+        const thumbUrl = await createThumbnailDataUrl(f, 280, 0.72);
+        thumbDataUrls.push(thumbUrl);
+      } catch (_) {
+        thumbDataUrls.push('');
+      }
     }
 
     // 기존 등록 품목 컨텍스트 전달 -> 제조사가 달라도 가장 비슷한 기존 품목명으로 자동 매칭
@@ -198,13 +216,17 @@
       ' - 같은 입고 건의 거래명세서와 실물 제품 사진이라면 중복 집계하지 말고 하나의 항목으로 합치세요.',
       ' - 거래명세서에서 한글 품목명·총 수량·공급처를 가져오고, 실물 사진에서 Lot·EXP·표준코드(01)·일련번호(21/SN)를 보완하세요.',
       ' - 명세서 수량과 사진 박스 개수가 다르면 명세서 수량을 qty로 우선 쓰되 note에 차이를 짧게 남기세요.',
-      '5. 형식 및 정확성 규칙:',
+      '5. 신규 제품 사진 등록 및 대표 이미지 선택(photoIndex):',
+      ' - 목록에 없는 새 제품이라면 안과 병원에서 알아보기 쉬운 깔끔한 한글/영문 품목명과 적절한 분류(주사제/의약품/소모품/검사시약/기타), 단위(개/박스/통/병 등), 보관위치(냉장고/처치실/진료실/창고)를 추천해 채워 주세요.',
+      ' - 첨부된 이미지들은 0번부터 순서대로 번호가 매겨져 있습니다. 각 품목의 실물 박스·제품 모습이 가장 잘 찍힌 이미지 번호를 `photoIndex`(정수, 0부터 시작)에 넣으세요. 거래명세서 종이만 찍혀 실물 제품 사진이 없으면 `-1`로 적으세요.',
+      ' - 유통기한이 표기되지 않았거나 가려진 일반 소모품·사전등록용 사진이라면 `expiryDate`를 억지로 추측하지 말고 빈 문자열("")로 두세요.',
+      '6. 형식 및 정확성 규칙:',
       ' - 표준코드(01)와 일련번호(21)의 앞자리 0은 절대 생략하지 말고 문자열로 보존하세요.',
-      ' - 사용기한(expiryDate)은 반드시 YYYY-MM-DD 형식으로 맞추세요. 연-월만 있으면 해당 월 말일(예: 2027-05 -> 2027-05-31)로 적으세요.',
+      ' - 사용기한(expiryDate)이 보이면 반드시 YYYY-MM-DD 형식으로 맞추세요. 연-월만 있으면 해당 월 말일(예: 2027-05 -> 2027-05-31)로 적으세요.',
       ' - 확인되지 않는 항목은 추측하지 말고 빈 문자열("") 또는 빈 배열([])로 두세요.',
       ' - 반드시 아래 스키마의 순수 JSON만 반환하세요 (설명 문장이나 마크다운 없이).',
       '',
-      '{"items":[{"name":"기존 목록과 매칭된 품목명 또는 새 품목명","detectedName":"사진에 인쇄된 원래 제품명","standardCode":"0880...","lot":"제조번호","expiryDate":"YYYY-MM-DD","qty":1,"unit":"개","category":"주사제|의약품|소모품|검사시약|기타","manufacturer":"사진 속 실제 제조사","ingredient":"성분명","location":"냉장고|처치실","serials":["일련번호1"],"note":"추가정보(공급처, REF, MFG 등)"}]}'
+      '{"items":[{"name":"기존 목록과 매칭된 품목명 또는 새 품목명","detectedName":"사진에 인쇄된 원래 제품명","photoIndex":0,"standardCode":"0880...","lot":"제조번호","expiryDate":"YYYY-MM-DD 또는 빈문자열","qty":1,"unit":"개","category":"주사제|의약품|소모품|검사시약|기타","manufacturer":"사진 속 실제 제조사","ingredient":"성분명","location":"냉장고|처치실","serials":["일련번호1"],"note":"추가정보(공급처, REF, MFG 등)"}]}'
     ].join('\n');
 
     // 선택 모델 -> 무료/균형 모델 순으로 자동 우회 체인 구성
@@ -281,23 +303,35 @@
     const parsed = JSON.parse(cleaned);
     const rawItems = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : []);
 
-    const normalized = rawItems.map(it => global.GS1Parser.matchCatalog({
-      name: it.name || '',
-      detectedName: it.detectedName || it.name || '',
-      standardCode: it.standardCode || '',
-      lot: it.lot || '',
-      expiryDate: global.GS1Parser.normalizeDateString(it.expiryDate || ''),
-      qty: it.qty || (Array.isArray(it.serials) && it.serials.length ? it.serials.length : 1),
-      unit: it.unit || '개',
-      category: it.category || '',
-      manufacturer: it.manufacturer || '',
-      ingredient: it.ingredient || '',
-      location: it.location || '',
-      note: it.note || 'AI 사진·명세서 인식',
-      serials: Array.isArray(it.serials) ? it.serials.map(String).filter(Boolean) : []
-    }, existingLots));
+    const normalized = rawItems.map(it => {
+      const pIdx = Number.isInteger(it.photoIndex)
+        ? it.photoIndex
+        : (typeof it.photoIndex === 'string' && /^\d+$/.test(it.photoIndex) ? parseInt(it.photoIndex, 10) : (thumbDataUrls.length === 1 ? 0 : -1));
+      const matchedThumb = (pIdx >= 0 && pIdx < thumbDataUrls.length) ? thumbDataUrls[pIdx] : '';
+      const parsedQty = parseInt(it.qty, 10);
+      const safeQty = !isNaN(parsedQty) ? Math.max(0, parsedQty) : (Array.isArray(it.serials) && it.serials.length ? it.serials.length : 1);
+
+      return global.GS1Parser.matchCatalog({
+        name: it.name || '',
+        detectedName: it.detectedName || it.name || '',
+        photoIndex: pIdx,
+        thumbnail: matchedThumb,
+        standardCode: it.standardCode || '',
+        lot: it.lot || '',
+        expiryDate: global.GS1Parser.normalizeDateString(it.expiryDate || ''),
+        qty: safeQty,
+        unit: it.unit || '개',
+        category: it.category || '',
+        manufacturer: it.manufacturer || '',
+        ingredient: it.ingredient || '',
+        location: it.location || '',
+        note: it.note || 'AI 사진·명세서 인식',
+        serials: Array.isArray(it.serials) ? it.serials.map(String).filter(Boolean) : []
+      }, existingLots);
+    });
 
     const grouped = global.GS1Parser.groupIntakeItems(normalized);
+    grouped._thumbnails = thumbDataUrls.filter(Boolean);
     grouped._meta = {
       usedModel,
       fallbackUsed: usedModel !== selectedModel,
@@ -308,6 +342,7 @@
 
   global.AIVision = {
     analyzePhotos,
+    createThumbnailDataUrl,
     MAX_PHOTOS
   };
 })(window);

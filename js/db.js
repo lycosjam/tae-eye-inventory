@@ -578,7 +578,34 @@
     },
 
     /**
-     * 단일 또는 다건 입고 등록 (동일 품목+로트+유통기한이 이미 있으면 기존 로트에 일련번호 합산!)
+     * 품목 대표 썸네일 저장 또는 삭제 (dataUrl이 빈 문자열이면 삭제)
+     */
+    async updateProductThumbnail(productName, thumbnailDataUrl) {
+      const targets = this.state.lotsRaw.filter(l => l.name === productName);
+      if (!targets.length) throw new Error('품목을 찾을 수 없습니다.');
+      const cleanThumb = norm(thumbnailDataUrl);
+
+      if (this.mode === 'firestore') {
+        const batch = this.db.batch();
+        targets.forEach(t => {
+          batch.update(this.colRef('lots').doc(t.id), { thumbnail: cleanThumb, updatedAt: Date.now() });
+        });
+        await batch.commit();
+      } else {
+        this.state.lotsRaw = this.state.lotsRaw.map(l =>
+          l.name === productName ? { ...l, thumbnail: cleanThumb, updatedAt: Date.now() } : l
+        );
+        this.saveLocalState();
+        this.emit();
+      }
+      return { ok: true };
+    },
+
+    /**
+     * 단일 또는 다건 입고·신규 제품 등록
+     * - 사용기한(EXP) 생략 허용
+     * - 수량 0개(품목만 사전 등록) 허용
+     * - 대표 썸네일(thumbnail) 및 안전재고/분류/단위 반영
      */
     async addLotsBatch(items, sourceTag) {
       if (!Array.isArray(items) || items.length === 0) {
@@ -592,33 +619,59 @@
 
       // Firestore batch는 500 ops 한도 -> 안전하게 청크 처리
       const ops = [];
+      const createdInBatch = new Map();
 
       for (const payload of items) {
         const name = norm(payload.name);
         const lotCode = norm(payload.lot);
         const exp = norm(payload.expiryDate);
-        if (!name || !exp) {
-          throw new Error(`품목명과 사용기한은 필수입니다. (${name || '품목명 없음'})`);
+        if (!name) {
+          throw new Error('품목명은 필수입니다.');
         }
 
         const serialList = Array.isArray(payload.serials)
           ? payload.serials.map(norm).filter(Boolean)
           : [];
-        const qty = Math.max(1, parseInt(payload.qty, 10) || serialList.length || 1);
+        const parsedQty = parseInt(payload.qty, 10);
+        const rawQty = isNaN(parsedQty) ? (serialList.length || 1) : Math.max(0, parsedQty);
         const stdCode = norm(payload.standardCode);
+        const incomingThumb = norm(payload.thumbnail);
+        const hasExplicitSafety = payload.safetyStock !== undefined && payload.safetyStock !== '' && !isNaN(parseInt(payload.safetyStock, 10));
+        const explicitSafety = hasExplicitSafety ? Math.max(0, parseInt(payload.safetyStock, 10)) : null;
+
+        const batchKey = `${name}||${lotCode}||${exp}`;
 
         // 기존 동일 로트 검색 (품목명 + Lot + EXP 일치)
-        let existingLot = this.state.lotsRaw.find(
+        let existingLot = createdInBatch.get(batchKey) || this.state.lotsRaw.find(
           l => l.name === name && norm(l.lot) === lotCode && norm(l.expiryDate) === exp
         );
 
         let lotId;
         if (existingLot) {
           lotId = existingLot.id;
+          // 기존 로트에 대표 썸네일·안전재고·카테고리 등이 새로 지정되었으면 보완 반영
+          const patchData = {};
+          if (incomingThumb && !existingLot.thumbnail) {
+            patchData.thumbnail = incomingThumb;
+            existingLot.thumbnail = incomingThumb;
+          }
+          if (explicitSafety !== null && explicitSafety !== (existingLot.safetyStock || 0)) {
+            patchData.safetyStock = explicitSafety;
+            existingLot.safetyStock = explicitSafety;
+          }
+          if (Object.keys(patchData).length > 0 && !createdInBatch.has(batchKey)) {
+            patchData.updatedAt = now;
+            ops.push({ type: 'update', col: 'lots', id: lotId, data: patchData });
+          }
         } else {
           lotId = genId('lot');
           // 같은 품목의 기존 메타데이터 상속
           const sameProd = this.state.lotsRaw.find(l => l.name === name);
+          const inheritedThumb = incomingThumb || (sameProd ? norm(sameProd.thumbnail) : '');
+          const finalSafety = explicitSafety !== null
+            ? explicitSafety
+            : (sameProd ? (sameProd.safetyStock || 0) : 0);
+
           const newLot = {
             id: lotId,
             name,
@@ -629,19 +682,25 @@
             lot: lotCode,
             expiryDate: exp,
             unit: norm(payload.unit) || (sameProd ? norm(sameProd.unit) : '개'),
-            safetyStock: sameProd ? (sameProd.safetyStock || 0) : Math.max(0, parseInt(payload.safetyStock, 10) || 0),
+            safetyStock: finalSafety,
             location: norm(payload.location) || (sameProd ? norm(sameProd.location) : '냉장고'),
+            thumbnail: inheritedThumb,
             note: norm(payload.note),
             createdAt: now,
             updatedAt: now
           };
-          ops.push({ col: 'lots', id: lotId, data: newLot });
+          ops.push({ type: 'set', col: 'lots', id: lotId, data: newLot });
+          createdInBatch.set(batchKey, newLot);
           totalNewLots++;
-          // 같은 배치 내 중복 생성 방지용 임시 참조
           existingLot = newLot;
+
+          // 기존 품목에 썸네일이 없었는데 새 로트 입고 시 사진이 들어왔다면 기존 로트에도 썸네일 공유
+          if (sameProd && incomingThumb && !sameProd.thumbnail) {
+            ops.push({ type: 'update', col: 'lots', id: sameProd.id, data: { thumbnail: incomingThumb, updatedAt: now } });
+          }
         }
 
-        const unitCount = Math.max(qty, serialList.length);
+        const unitCount = Math.max(rawQty, serialList.length);
         for (let i = 0; i < unitCount; i++) {
           const snId = genId('sn');
           const snVal = serialList[i] || '미입력';
@@ -659,7 +718,7 @@
             createdAt: now + i,
             updatedAt: now + i
           };
-          ops.push({ col: 'serials', id: snId, data: snRecord });
+          ops.push({ type: 'set', col: 'serials', id: snId, data: snRecord });
           totalAddedUnits++;
         }
       }
@@ -669,15 +728,26 @@
         for (let i = 0; i < ops.length; i += CHUNK) {
           const batch = this.db.batch();
           ops.slice(i, i + CHUNK).forEach(op => {
-            const { id, ...cleanData } = op.data;
-            batch.set(this.colRef(op.col).doc(op.id), cleanData);
+            if (op.type === 'update') {
+              batch.update(this.colRef(op.col).doc(op.id), op.data);
+            } else {
+              const { id, ...cleanData } = op.data;
+              batch.set(this.colRef(op.col).doc(op.id), cleanData);
+            }
           });
           await batch.commit();
         }
       } else {
         ops.forEach(op => {
-          if (op.col === 'lots') this.state.lotsRaw.push(op.data);
-          else if (op.col === 'serials') this.state.serialsRaw.push(op.data);
+          if (op.type === 'update' && op.col === 'lots') {
+            this.state.lotsRaw = this.state.lotsRaw.map(l =>
+              l.id === op.id ? { ...l, ...op.data } : l
+            );
+          } else if (op.col === 'lots') {
+            this.state.lotsRaw.push(op.data);
+          } else if (op.col === 'serials') {
+            this.state.serialsRaw.push(op.data);
+          }
         });
         this.saveLocalState();
         this.emit();
@@ -729,9 +799,7 @@
       const note = norm(payload.note) || norm(ord.note);
       const serials = Array.isArray(payload.serials) ? payload.serials.map(norm).filter(Boolean) : [];
 
-      if (!exp) {
-        throw new Error('재고 등록을 위해 사용기한(EXP)을 입력해 주세요.');
-      }
+      // 사용기한(EXP)은 소모품 등에서 생략 가능
 
       // 1) 재고 및 일련번호 자동 반영
       await this.addLotsBatch([{

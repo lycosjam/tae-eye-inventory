@@ -78,7 +78,7 @@
         </div>
         <div class="min-w-0 flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <h1 class="toss-title font-bold tracking-tight truncate" style="color:#191F28;">태안과 재고·유통기한 관리</h1>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0" style="background:#E8F3FF;color:#3182F6;">v2.3</span>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0" style="background:#E8F3FF;color:#3182F6;">v2.4</span>
           <span id="syncModeBadge" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums" style="background:#F2F4F6;color:#4E5968;">
             <span id="syncModeDot" class="w-1.5 h-1.5 rounded-full" style="background:#8B95A1;"></span>
             <span id="headerStatusLabel">연결 중...</span>
@@ -234,7 +234,7 @@
     <footer class="pt-2 pb-5 text-center text-[11px]" style="color:#8B95A1;">
       <span class="inline-flex items-center gap-1.5">
         <span id="footerDot" class="w-1.5 h-1.5 rounded-full" style="background:#00A854;"></span>
-        <span id="footerLabel">태안과 재고·유통기한 관리 v2.3 · GitHub Pages + Firestore</span>
+        <span id="footerLabel">태안과 재고·유통기한 관리 v2.4 · GitHub Pages + Firestore</span>
       </span>
     </footer>
   </main>
@@ -325,7 +325,7 @@
           </div>
 
           <div class="rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed" style="background:#E8F3FF;color:#1B64DA;">
-            <strong>실물 박스·라벨 사진</strong>과 <strong>거래명세서</strong>를 함께 올리면 품목명·수량·로트·유통기한·일련번호를 자동으로 교차 매칭해 드려요.
+            <strong>실물 박스 사진</strong>으로 신규 제품을 대표 사진(썸네일)과 함께 바로 등록하거나, <strong>거래명세서</strong>와 함께 올려 자동 교차 매칭할 수 있어요. (유통기한 생략·수량 0개 사전등록 가능)
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
@@ -392,7 +392,7 @@
         <form id="addLotForm" class="hidden space-y-3">
           <div>
             <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">품목명 *</label>
-            <input type="text" id="fName" list="productNameDatalist" required placeholder="예: 아이덴젤트 프리필드시린지" class="toss-input px-4 py-2.5 text-[14px]" />
+            <input type="text" id="fName" list="productNameDatalist" required placeholder="예: 1cc 주사기, 아이덴젤트 프리필드시린지" class="toss-input px-4 py-2.5 text-[14px]" />
           </div>
           <div class="grid grid-cols-2 gap-2.5">
             <div>
@@ -406,22 +406,32 @@
               </select>
             </div>
             <div>
-              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) *</label>
-              <input type="date" id="fExpiry" required class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) (선택)</label>
+              <input type="date" id="fExpiry" class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
             </div>
           </div>
           <div class="grid grid-cols-3 gap-2.5">
             <div>
-              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">수량 *</label>
-              <input type="number" id="fQty" min="1" value="1" required class="toss-input px-3.5 py-2.5 text-[14px] font-bold tabular-nums" />
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">수량 (0=사전등록)</label>
+              <input type="number" id="fQty" min="0" value="1" required class="toss-input px-3.5 py-2.5 text-[14px] font-bold tabular-nums" />
             </div>
             <div>
               <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">단위</label>
               <input type="text" id="fUnit" value="개" required class="toss-input px-3.5 py-2.5 text-[14px]" />
             </div>
             <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">안전재고(발주기준)</label>
+              <input type="number" id="fSafety" min="0" value="0" class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
               <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">로트(Lot)</label>
-              <input type="text" id="fLot" placeholder="LOT" class="toss-input px-3.5 py-2.5 text-[14px]" />
+              <input type="text" id="fLot" placeholder="LOT (선택)" class="toss-input px-3.5 py-2.5 text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">보관위치</label>
+              <input type="text" id="fLocation" value="냉장고" class="toss-input px-3.5 py-2.5 text-[14px]" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -434,14 +444,21 @@
               <input type="text" id="fMfg" placeholder="셀트리온, 알콘" class="toss-input px-3.5 py-2.5 text-[14px]" />
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">성분명</label>
-              <input type="text" id="fIngredient" placeholder="성분/설명" class="toss-input px-3.5 py-2.5 text-[14px]" />
-            </div>
-            <div>
-              <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">보관위치</label>
-              <input type="text" id="fLocation" value="냉장고" class="toss-input px-3.5 py-2.5 text-[14px]" />
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">성분명 / 규격 설명</label>
+            <input type="text" id="fIngredient" placeholder="성분 또는 규격 메모" class="toss-input px-3.5 py-2.5 text-[14px]" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">제품 대표 사진 (선택 · 카드에 표시)</label>
+            <div class="flex items-center gap-2.5">
+              <div id="fPhotoPreviewWrap" class="hidden relative w-14 h-14 rounded-2xl overflow-hidden border border-[#E5E8EB] shrink-0">
+                <img id="fPhotoPreviewImg" src="" alt="대표 사진 미리보기" class="w-full h-full object-cover" />
+                <button type="button" id="btnClearManualPhoto" class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/65 text-white text-[11px] flex items-center justify-center cursor-pointer">×</button>
+              </div>
+              <label class="toss-btn toss-pill-btn flex-1 py-2.5 px-3.5 rounded-2xl text-[13px] font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5">
+                <input type="file" id="fPhoto" accept="image/*" class="hidden" />
+                <i data-lucide="camera" class="w-4 h-4"></i><span>사진 촬영 또는 선택</span>
+              </label>
             </div>
           </div>
           <div>
@@ -685,8 +702,8 @@
             <input type="text" id="orderReceiveLot" placeholder="LOT" class="toss-input px-3.5 py-2.5 text-[14px]" />
           </div>
           <div>
-            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) *</label>
-            <input type="date" id="orderReceiveExpiry" required class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
+            <label class="block text-[12px] font-semibold mb-1" style="color:#4E5968;">사용기한(EXP) (선택)</label>
+            <input type="date" id="orderReceiveExpiry" class="toss-input px-3.5 py-2.5 text-[14px] tabular-nums" />
           </div>
         </div>
         <div>
@@ -702,6 +719,41 @@
           <button type="submit" id="orderReceiveSubmitBtn" class="toss-btn toss-primary flex-1 py-3 rounded-2xl text-[14px] font-bold cursor-pointer">입고 확정</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Product Representative Photo Modal (대표 사진 크게 보기 · 변경 · 삭제) -->
+  <div id="productPhotoModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
+    <div class="modal-panel bg-white w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[24px] shadow-2xl overflow-hidden">
+      <div class="px-6 pt-5 pb-3 flex items-center justify-between">
+        <div class="min-w-0">
+          <h2 class="text-[17px] font-bold truncate" style="color:#191F28;" id="productPhotoModalTitle">제품 대표 사진</h2>
+          <p class="text-[12px] mt-0.5" style="color:#8B95A1;">메인 카드에 표시되는 실물 썸네일이에요</p>
+        </div>
+        <button type="button" data-close-modal="productPhotoModal" class="p-2 rounded-full hover:bg-[#F2F4F6] cursor-pointer shrink-0" style="color:#8B95A1;"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="px-6 pb-6 space-y-3.5">
+        <input type="hidden" id="productPhotoTargetName" />
+        <div class="rounded-2xl overflow-hidden bg-[#F2F4F6] flex items-center justify-center min-h-[210px] max-h-[300px]">
+          <img id="productPhotoPreviewImg" src="" alt="제품 대표 사진" class="hidden w-full max-h-[300px] object-contain" />
+          <div id="productPhotoEmptyState" class="text-center py-10 px-4">
+            <i data-lucide="image-plus" class="w-9 h-9 mx-auto mb-2" style="color:#8B95A1;"></i>
+            <p class="text-[13px] font-semibold" style="color:#4E5968;">아직 등록된 대표 사진이 없어요</p>
+            <p class="text-[11px] mt-0.5" style="color:#8B95A1;">박스 사진을 찍어 두면 직원들이 한눈에 구분할 수 있어요</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="toss-btn toss-primary py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5">
+            <input type="file" id="productPhotoCameraInput" accept="image/*" capture="environment" class="hidden" />
+            <i data-lucide="camera" class="w-4 h-4"></i><span>카메라 촬영</span>
+          </label>
+          <label class="toss-btn toss-pill-btn py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5">
+            <input type="file" id="productPhotoGalleryInput" accept="image/*" class="hidden" />
+            <i data-lucide="images" class="w-4 h-4"></i><span>앨범 선택</span>
+          </label>
+        </div>
+        <button type="button" id="btnDeleteProductPhoto" class="hidden toss-btn w-full py-2.5 rounded-2xl text-[13px] font-semibold cursor-pointer" style="background:#FFECEE;color:#F04452;">대표 사진 삭제</button>
+      </div>
     </div>
   </div>
 
